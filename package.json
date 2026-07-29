@@ -1,8 +1,11 @@
 {
-  "name": "ustura-web",
-  "version": "0.2.0",
+  "name": "ustura-studio",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
+  "description": "USTURA — yerel muhakeme stüdyosu",
+  "author": "mertpivvo (https://github.com/metopiw)",
+  "license": "MIT",
   "scripts": {
     "dev": "vite --host --port 5173 --strictPort",
     "build": "tsc -b && vite build",

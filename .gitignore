@@ -43,3 +43,7 @@ public/brands/ustura-bg.png
 public/brands/ustura-logo.png
 public/brands/gemini.png
 public/brands/nvidia.png
+
+# Release paketleri (GitHub Releases'a yüklenir, git'e değil)
+docs/*.zip
+*.zip
