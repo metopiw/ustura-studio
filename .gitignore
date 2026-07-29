@@ -1,0 +1,45 @@
+# Dependencies & build
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# USTURA — asla commit edilmez
+api.txt
+sohbet gecmisi/
+sohbetler.json
+**/sohbetler.json
+Sohbet Geçmişi/
+Sohbet Gecmisi/
+
+# Yerel yedek kopyalar
+A-YEDEK/
+_backup/
+backup/
+*.local.*
+
+# Runtime
+browser-profile/
+.ustura/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.log
+npm-debug.log*
+
+# Büyük ham kaynak görseller (işlenmiş public/brands yeter)
+assets/brand/source-*.png
+assets/brand/ustura-bg.png
+public/brands/ustura-bg.png
+public/brands/ustura-logo.png
+public/brands/gemini.png
+public/brands/nvidia.png

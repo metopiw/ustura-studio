@@ -1,0 +1,409 @@
+import { defineConfig, type Plugin } from "vite";
+import react from "@vitejs/plugin-react";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+interface ProviderRecord {
+  id: string;
+  name: string;
+  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "custom";
+  kind: "gemini" | "openai";
+  key: string;
+  model: string;
+  baseUrl?: string;
+  hasKey?: boolean;
+}
+
+const API_FILE = path.resolve(process.cwd(), "api.txt");
+const STORE_DIR = path.resolve(process.cwd(), "sohbet gecmisi");
+const STORE_FILE = path.join(STORE_DIR, "sohbetler.json");
+const LEGACY_STORE_FILES = [
+  path.resolve(process.cwd(), "Sohbet Geçmişi", "sohbetler.json"),
+  path.resolve(process.cwd(), "ustura-data.json"),
+];
+let apiWriteQueue: Promise<void> = Promise.resolve();
+let storeWriteQueue: Promise<void> = Promise.resolve();
+
+const defaults = {
+  gemini: { name: "Google Gemini", provider: "gemini", kind: "gemini", model: "gemini-3.5-flash" },
+  nvidia: { name: "NVIDIA NIM", provider: "nvidia", kind: "openai", model: "nvidia/nemotron-3-super-120b-a12b", baseUrl: "https://integrate.api.nvidia.com/v1" },
+  groq: { name: "Groq", provider: "groq", kind: "openai", model: "openai/gpt-oss-120b", baseUrl: "https://api.groq.com/openai/v1" },
+} as const;
+
+function cleanProvider(input: any): ProviderRecord {
+  const provider = ["gemini", "nvidia", "openrouter", "groq", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
+  const kind = provider === "gemini" ? "gemini" : "openai";
+  return {
+    id: String(input?.id || crypto.randomUUID()),
+    name: String(input?.name || provider),
+    provider,
+    kind,
+    key: String(input?.key || ""),
+    model: String(input?.model || ""),
+    baseUrl: input?.baseUrl ? String(input.baseUrl) : undefined,
+  };
+}
+
+function parseLegacyApi(text: string): ProviderRecord[] {
+  const out: ProviderRecord[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const sep = line.includes("=") ? "=" : line.includes(":") ? ":" : "";
+    if (!sep) continue;
+    const [left, ...rest] = line.split(sep);
+    const key = rest.join(sep).trim();
+    const label = left.trim().toLowerCase();
+    if (!key) continue;
+    if (label.includes("gemini")) out.push({ id: "gemini-default", key, ...defaults.gemini });
+    else if (label.includes("nvidia")) out.push({ id: "nvidia-default", key, ...defaults.nvidia });
+    else if (label.includes("groq")) out.push({ id: "groq-default", key, ...defaults.groq });
+  }
+  return out;
+}
+
+async function readApiFile(): Promise<ProviderRecord[]> {
+  try {
+    const text = await fs.readFile(API_FILE, "utf8");
+    try {
+      const parsed = JSON.parse(text);
+      const arr = Array.isArray(parsed) ? parsed : parsed?.providers;
+      return Array.isArray(arr) ? arr.map(cleanProvider) : [];
+    } catch {
+      return parseLegacyApi(text);
+    }
+  } catch (err: any) {
+    if (err?.code !== "ENOENT") throw err;
+    await writeApiFile([]);
+    return [];
+  }
+}
+
+async function writeApiFile(providers: ProviderRecord[]) {
+  const data = { version: 1, providers: providers.map(cleanProvider) };
+  apiWriteQueue = apiWriteQueue.catch(() => undefined).then(async () => {
+    const tmp = API_FILE + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+    await fs.rename(tmp, API_FILE);
+  });
+  await apiWriteQueue;
+}
+
+async function bodyJson(req: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > 64 * 1024 * 1024) throw new Error("İstek gövdesi 64 MB sınırını aştı.");
+    chunks.push(buf);
+  }
+  if (!chunks.length) return {};
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+function json(res: ServerResponse, status: number, data: any) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(data));
+}
+
+
+async function ensureStoreFile() {
+  await fs.mkdir(STORE_DIR, { recursive: true });
+
+  let currentExists = false;
+  let currentIsEmpty = false;
+  try {
+    const currentText = (await fs.readFile(STORE_FILE, "utf8")).replace(/^\uFEFF/, "").trim();
+    currentExists = true;
+    const currentData = currentText ? JSON.parse(currentText) : {};
+    currentIsEmpty = currentData && typeof currentData === "object" && !Array.isArray(currentData) && Object.keys(currentData).length === 0;
+  } catch (err: any) {
+    if (err?.code !== "ENOENT") throw err;
+  }
+
+  if (!currentExists || currentIsEmpty) {
+    for (const legacyFile of LEGACY_STORE_FILES) {
+      try {
+        await fs.access(legacyFile);
+        if (currentExists) await fs.unlink(STORE_FILE);
+        await fs.rename(legacyFile, STORE_FILE);
+        const legacyDir = path.dirname(legacyFile);
+        if (legacyDir !== process.cwd()) {
+          try { await fs.rmdir(legacyDir); } catch { /* old folder may not be empty */ }
+        }
+        return;
+      } catch (err: any) {
+        if (err?.code !== "ENOENT") throw err;
+      }
+    }
+  }
+
+  if (!currentExists) await fs.writeFile(STORE_FILE, "{}\n", "utf8");
+}
+
+async function readStoreFile(): Promise<any> {
+  await ensureStoreFile();
+  const text = await fs.readFile(STORE_FILE, "utf8");
+  const parsed = JSON.parse(text || "{}");
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+}
+
+async function writeStoreFile(store: any) {
+  const safe = store && typeof store === "object" && !Array.isArray(store) ? store : {};
+  storeWriteQueue = storeWriteQueue.catch(() => undefined).then(async () => {
+    await ensureStoreFile();
+    const tmp = STORE_FILE + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(safe, null, 2) + "\n", "utf8");
+    await fs.rename(tmp, STORE_FILE);
+  });
+  await storeWriteQueue;
+}
+
+async function resolveProvider(input: any): Promise<ProviderRecord> {
+  const incoming = cleanProvider(input || {});
+  if (incoming.key) return incoming;
+  const saved = (await readApiFile()).find((p) => p.id === incoming.id);
+  return saved ? { ...incoming, key: saved.key, model: incoming.model || saved.model, baseUrl: incoming.baseUrl || saved.baseUrl } : incoming;
+}
+
+function providerBase(p: ProviderRecord) {
+  if (p.provider === "nvidia") return "https://integrate.api.nvidia.com/v1";
+  if (p.provider === "openrouter") return "https://openrouter.ai/api/v1";
+  if (p.provider === "groq") return "https://api.groq.com/openai/v1";
+  return (p.baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
+}
+
+function authHeaders(p: ProviderRecord) {
+  const h: Record<string, string> = { "Content-Type": "application/json", Authorization: "Bearer " + p.key };
+  if (p.provider === "openrouter") {
+    h["HTTP-Referer"] = "http://localhost:5173";
+    h["X-Title"] = "USTURA";
+  }
+  return h;
+}
+
+async function upstreamError(resp: Response) {
+  const text = await resp.text();
+  return text || `${resp.status} ${resp.statusText}`;
+}
+
+async function listModels(p: ProviderRecord) {
+  if (!p.key) throw new Error("API anahtarı bulunamadı.");
+  if (p.kind === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(p.key)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error("Gemini model listesi alınamadı: " + await upstreamError(resp));
+    const data: any = await resp.json();
+    return (data.models || [])
+      .filter((m: any) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
+      .map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name, context: m.inputTokenLimit || null }))
+      .filter((m: any) => m.id);
+  }
+
+  const resp = await fetch(providerBase(p) + "/models", { headers: authHeaders(p) });
+  if (!resp.ok) throw new Error(`${p.name} model listesi alınamadı: ` + await upstreamError(resp));
+  const data: any = await resp.json();
+  const arr = Array.isArray(data) ? data : data.data || data.models || [];
+  return arr.map((m: any) => ({
+    id: String(m.id || m.name || "").replace(/^models\//, ""),
+    name: m.name || m.display_name || m.id,
+    context: m.context_length || m.context_window || null,
+    pricing: m.pricing || null,
+  })).filter((m: any) => m.id);
+}
+
+async function proxyChat(p: ProviderRecord, context: any[], thinking?: string) {
+  if (!p.key) throw new Error("API anahtarı bulunamadı.");
+  if (!p.model) throw new Error("Model seçilmedi.");
+
+  // Thinking level → provider-specific params. Best-effort: caller retries without
+  // the level if the model rejects it (not every model supports thinking).
+  const GEMINI_BUDGET: Record<string, number> = { off: 0, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 24576 };
+  const EFFORT: Record<string, string> = { off: "none", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
+  const lvl = thinking && thinking in GEMINI_BUDGET ? thinking : "";
+
+  if (p.kind === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(p.key)}`;
+    const contents = context.filter((c) => c.role !== "system").map((c) => ({
+      role: c.role === "assistant" ? "model" : "user",
+      parts: [{ text: c.content }],
+    }));
+    const sysMsg = context.find((c) => c.role === "system");
+    const systemInstruction = sysMsg ? { parts: [{ text: sysMsg.content }] } : undefined;
+    const generationConfig: any = { temperature: 0.7 };
+    if (lvl) {
+      const budget = GEMINI_BUDGET[lvl];
+      generationConfig.thinkingConfig = budget === 0 ? { thinkingBudget: 0 } : { thinkingBudget: budget, includeThoughts: true };
+    }
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents, systemInstruction, generationConfig }),
+    });
+  }
+
+  const body: any = { model: p.model, messages: context, stream: true, temperature: 0.7 };
+  if (lvl) {
+    if (p.provider === "openrouter") body.reasoning = lvl === "off" ? { enabled: false } : { effort: EFFORT[lvl] };
+    else body.reasoning_effort = EFFORT[lvl];
+  }
+  return fetch(providerBase(p) + "/chat/completions", {
+    method: "POST",
+    headers: authHeaders(p),
+    body: JSON.stringify(body),
+  });
+}
+
+async function confidenceScore(p: ProviderRecord, question: string, answer: string) {
+  if (!p.key || !p.model) return null;
+  const prompt = `Sadece 0 ile 1 arası tek bir ondalık sayı yaz. Soru ve cevabın doğruluğuna/kanıta-dayanıklılığına güven skorun nedir?\nSoru: ${question}\nCevap: ${answer}`;
+  let resp: Response;
+  if (p.kind === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent?key=${encodeURIComponent(p.key)}`;
+    resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // Düşünen modeller (ör. Gemini 2.5+) bütçeyi düşünmeye harcar; dar limit boş metin döndürür.
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 512, temperature: 0 } }),
+    });
+  } else {
+    resp = await fetch(providerBase(p) + "/chat/completions", {
+      method: "POST",
+      headers: authHeaders(p),
+      body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: prompt }], max_tokens: 512, temperature: 0 }),
+    });
+  }
+  if (!resp.ok) return null;
+  const data: any = await resp.json();
+  const text = p.kind === "gemini"
+    ? data?.candidates?.[0]?.content?.parts?.map((x: any) => x.text || "").join("")
+    : data?.choices?.[0]?.message?.content;
+  const m = String(text || "").match(/(?:0?\.\d+|[01](?:\.\d+)?)/);
+  const n = m ? parseFloat(m[0]) : NaN;
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : null;
+}
+
+// Görsel köprüsü: resmi Gemini'ye gösterir, ayrıntılı metin açıklaması döner.
+// Böylece görsel göremeyen modeller de (Groq, NVIDIA vb.) resmi "anlar".
+async function describeImage(image: string, mime: string) {
+  const gem = (await readApiFile()).find((p) => p.provider === "gemini" && p.key);
+  if (!gem) throw new Error("Görsel gönderebilmek için Gemini API anahtarı gerekli (Ayarlar → Sağlayıcılar). Resmi Gemini görüp diğer modellere anlatır.");
+  const model = gem.model || "gemini-3.5-flash";
+  const base64 = image.replace(/^data:[^;]+;base64,/, "");
+  if (!base64) throw new Error("Görsel verisi boş.");
+  const prompt = "Bu görseli nesnel ve ayrıntılı biçimde Türkçe anlat: görünen tüm metinleri aynen aktar; düzeni, nesneleri, renkleri ve önemli detayları belirt. Yorum katma, sadece gördüğünü aktar.";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(gem.key)}`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime || "image/png", data: base64 } }, { text: prompt }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+    }),
+  });
+  if (!resp.ok) throw new Error("Gemini görseli işleyemedi: " + await upstreamError(resp));
+  const data: any = await resp.json();
+  const text = (data?.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("").trim();
+  if (!text) throw new Error("Gemini görsel açıklaması boş döndü.");
+  return text;
+}
+
+function localApiPlugin(): Plugin {
+  const install = (server: any) => {
+    server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      const url = new URL(req.url || "/", "http://localhost");
+      if (!url.pathname.startsWith("/api/ustura/")) return next();
+      try {
+        if (req.method === "GET" && url.pathname === "/api/ustura/store") {
+          return json(res, 200, { store: await readStoreFile(), file: STORE_FILE });
+        }
+
+        if (req.method === "PUT" && url.pathname === "/api/ustura/store") {
+          const incoming = await bodyJson(req);
+          await writeStoreFile(incoming.store);
+          return json(res, 200, { ok: true, file: STORE_FILE });
+        }
+
+        if (req.method === "GET" && url.pathname === "/api/ustura/providers") {
+          const providers = (await readApiFile()).map((p) => ({ ...p, key: "", hasKey: Boolean(p.key) }));
+          return json(res, 200, { providers, file: API_FILE });
+        }
+
+        if (req.method === "PUT" && url.pathname === "/api/ustura/providers") {
+          const incoming = await bodyJson(req);
+          const previous = await readApiFile();
+          const oldKeys = new Map(previous.map((p) => [p.id, p.key]));
+          const providers = (Array.isArray(incoming.providers) ? incoming.providers : []).map((raw: any) => {
+            const p = cleanProvider(raw);
+            p.key = p.key || oldKeys.get(p.id) || "";
+            return p;
+          });
+          await writeApiFile(providers);
+          return json(res, 200, { ok: true, providers: providers.map((p) => ({ ...p, key: "", hasKey: Boolean(p.key) })) });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/ustura/models") {
+          const input = await bodyJson(req);
+          const provider = await resolveProvider(input.provider);
+          return json(res, 200, { models: await listModels(provider) });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/ustura/confidence") {
+          const input = await bodyJson(req);
+          const provider = await resolveProvider(input.provider);
+          return json(res, 200, { score: await confidenceScore(provider, String(input.question || ""), String(input.answer || "")) });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/ustura/vision") {
+          const input = await bodyJson(req);
+          const text = await describeImage(String(input.image || ""), String(input.mime || "image/png"));
+          return json(res, 200, { text });
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/ustura/chat") {
+          const input = await bodyJson(req);
+          const provider = await resolveProvider(input.provider);
+          const context = Array.isArray(input.context) ? input.context : [];
+          const thinking = typeof input.thinking === "string" ? input.thinking : "";
+          let upstream = await proxyChat(provider, context, thinking);
+          if ((!upstream.ok || !upstream.body) && thinking) {
+            // Model düşünme parametresini reddetti → parametresiz tekrar dene (bug koruması).
+            upstream = await proxyChat(provider, context);
+          }
+          if (!upstream.ok || !upstream.body) {
+            const detail = await upstreamError(upstream);
+            return json(res, upstream.status || 502, { error: detail });
+          }
+          res.statusCode = 200;
+          res.setHeader("Content-Type", upstream.headers.get("content-type") || "text/event-stream; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache, no-transform");
+          res.setHeader("Connection", "keep-alive");
+          Readable.fromWeb(upstream.body as any).pipe(res);
+          return;
+        }
+
+        return json(res, 404, { error: "Bilinmeyen yerel API yolu." });
+      } catch (err: any) {
+        return json(res, 500, { error: err?.message || String(err) });
+      }
+    });
+  };
+
+  return {
+    name: "ustura-local-api",
+    configureServer: install,
+    configurePreviewServer: install,
+  };
+}
+
+export default defineConfig({
+  plugins: [react(), localApiPlugin()],
+  base: "./",
+  server: { port: 5173, strictPort: true },
+  preview: { port: 5173, strictPort: true },
+  build: { outDir: "dist", emptyOutDir: true },
+});
