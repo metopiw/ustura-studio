@@ -18,7 +18,9 @@ interface ProviderRecord {
 
 const API_FILE = path.resolve(process.cwd(), "api.txt");
 const STORE_DIR = path.resolve(process.cwd(), "sohbet gecmisi");
-const STORE_FILE = path.join(STORE_DIR, "sohbetler.json");
+const CHATS_DIR = path.join(STORE_DIR, "sohbetler");
+const META_FILE = path.join(STORE_DIR, "meta.json");
+const LEGACY_MONO = path.join(STORE_DIR, "sohbetler.json");
 const LEGACY_STORE_FILES = [
   path.resolve(process.cwd(), "Sohbet Geçmişi", "sohbetler.json"),
   path.resolve(process.cwd(), "ustura-data.json"),
@@ -111,54 +113,152 @@ function json(res: ServerResponse, status: number, data: any) {
 }
 
 
-async function ensureStoreFile() {
-  await fs.mkdir(STORE_DIR, { recursive: true });
+function safeChatId(id: any) {
+  const s = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  return s || "chat";
+}
 
-  let currentExists = false;
-  let currentIsEmpty = false;
+async function readJsonLoose(file: string, fallback: any = {}) {
   try {
-    const currentText = (await fs.readFile(STORE_FILE, "utf8")).replace(/^\uFEFF/, "").trim();
-    currentExists = true;
-    const currentData = currentText ? JSON.parse(currentText) : {};
-    currentIsEmpty = currentData && typeof currentData === "object" && !Array.isArray(currentData) && Object.keys(currentData).length === 0;
+    const text = (await fs.readFile(file, "utf8")).replace(/^\uFEFF/, "").trim();
+    if (!text) return fallback;
+    return JSON.parse(text);
   } catch (err: any) {
-    if (err?.code !== "ENOENT") throw err;
+    if (err?.code === "ENOENT") return fallback;
+    throw err;
   }
+}
 
-  if (!currentExists || currentIsEmpty) {
-    for (const legacyFile of LEGACY_STORE_FILES) {
-      try {
-        await fs.access(legacyFile);
-        if (currentExists) await fs.unlink(STORE_FILE);
-        await fs.rename(legacyFile, STORE_FILE);
-        const legacyDir = path.dirname(legacyFile);
-        if (legacyDir !== process.cwd()) {
-          try { await fs.rmdir(legacyDir); } catch { /* old folder may not be empty */ }
+async function writeJsonAtomic(file: string, data: any) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  await fs.rename(tmp, file);
+}
+
+async function listChatFiles(): Promise<string[]> {
+  try {
+    const names = await fs.readdir(CHATS_DIR);
+    return names.filter((n) => n.endsWith(".json") && !n.endsWith(".tmp"));
+  } catch (err: any) {
+    if (err?.code === "ENOENT") return [];
+    throw err;
+  }
+}
+
+async function migrateMonoStoreIfNeeded() {
+  await fs.mkdir(STORE_DIR, { recursive: true });
+  await fs.mkdir(CHATS_DIR, { recursive: true });
+
+  // Already migrated?
+  const chatFiles = await listChatFiles();
+  const metaExists = await fs.access(META_FILE).then(() => true).catch(() => false);
+  if (metaExists || chatFiles.length) return;
+
+  // Pull legacy mono file (current path or older paths)
+  let mono: any = null;
+  const candidates = [LEGACY_MONO, ...LEGACY_STORE_FILES];
+  for (const file of candidates) {
+    try {
+      await fs.access(file);
+      const parsed = await readJsonLoose(file, null);
+      if (parsed && typeof parsed === "object") {
+        mono = parsed;
+        // Prefer keeping a backup of the mono under store dir
+        if (file !== LEGACY_MONO) {
+          try {
+            await fs.copyFile(file, path.join(STORE_DIR, "sohbetler.legacy-backup.json"));
+          } catch { /* ignore */ }
         }
-        return;
-      } catch (err: any) {
-        if (err?.code !== "ENOENT") throw err;
+        break;
       }
+    } catch (err: any) {
+      if (err?.code !== "ENOENT") throw err;
     }
   }
 
-  if (!currentExists) await fs.writeFile(STORE_FILE, "{}\n", "utf8");
+  if (!mono) {
+    await writeJsonAtomic(META_FILE, { memory: [], settings: {} });
+    return;
+  }
+
+  const settings = mono.settings && typeof mono.settings === "object" ? mono.settings : {};
+  const convs = Array.isArray(settings.convs) ? settings.convs : [];
+  const { convs: _drop, ...restSettings } = settings;
+  await writeJsonAtomic(META_FILE, {
+    memory: Array.isArray(mono.memory) ? mono.memory : [],
+    settings: restSettings,
+  });
+  for (const c of convs) {
+    if (!c || typeof c !== "object") continue;
+    const id = safeChatId(c.id);
+    await writeJsonAtomic(path.join(CHATS_DIR, `${id}.json`), { ...c, id });
+  }
+  // Archive old mono so we don't dual-write forever
+  try {
+    if (await fs.access(LEGACY_MONO).then(() => true).catch(() => false)) {
+      await fs.rename(LEGACY_MONO, path.join(STORE_DIR, "sohbetler.json.bak"));
+    }
+  } catch { /* ignore */ }
+}
+
+async function readAllChats(): Promise<any[]> {
+  const files = await listChatFiles();
+  const out: any[] = [];
+  for (const name of files) {
+    const data = await readJsonLoose(path.join(CHATS_DIR, name), null);
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      if (!data.id) data.id = name.replace(/\.json$/i, "");
+      out.push(data);
+    }
+  }
+  // newest activity first (by last msg ts, else id)
+  out.sort((a, b) => {
+    const ta = Array.isArray(a.msgs) && a.msgs.length ? Number(a.msgs[a.msgs.length - 1]?.ts || 0) : 0;
+    const tb = Array.isArray(b.msgs) && b.msgs.length ? Number(b.msgs[b.msgs.length - 1]?.ts || 0) : 0;
+    return tb - ta;
+  });
+  return out;
 }
 
 async function readStoreFile(): Promise<any> {
-  await ensureStoreFile();
-  const text = await fs.readFile(STORE_FILE, "utf8");
-  const parsed = JSON.parse(text || "{}");
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  await migrateMonoStoreIfNeeded();
+  const meta = await readJsonLoose(META_FILE, { memory: [], settings: {} });
+  const convs = await readAllChats();
+  const settings = meta.settings && typeof meta.settings === "object" ? meta.settings : {};
+  return {
+    memory: Array.isArray(meta.memory) ? meta.memory : [],
+    settings: { ...settings, convs },
+  };
 }
 
 async function writeStoreFile(store: any) {
   const safe = store && typeof store === "object" && !Array.isArray(store) ? store : {};
   storeWriteQueue = storeWriteQueue.catch(() => undefined).then(async () => {
-    await ensureStoreFile();
-    const tmp = STORE_FILE + ".tmp";
-    await fs.writeFile(tmp, JSON.stringify(safe, null, 2) + "\n", "utf8");
-    await fs.rename(tmp, STORE_FILE);
+    await fs.mkdir(CHATS_DIR, { recursive: true });
+    const settingsIn = safe.settings && typeof safe.settings === "object" ? safe.settings : {};
+    const convs = Array.isArray(settingsIn.convs) ? settingsIn.convs : [];
+    const { convs: _drop, ...restSettings } = settingsIn;
+
+    await writeJsonAtomic(META_FILE, {
+      memory: Array.isArray(safe.memory) ? safe.memory : [],
+      settings: restSettings,
+    });
+
+    const keep = new Set<string>();
+    for (const raw of convs) {
+      if (!raw || typeof raw !== "object") continue;
+      const id = safeChatId(raw.id);
+      keep.add(`${id}.json`);
+      await writeJsonAtomic(path.join(CHATS_DIR, `${id}.json`), { ...raw, id });
+    }
+
+    // remove deleted chats
+    for (const name of await listChatFiles()) {
+      if (!keep.has(name)) {
+        try { await fs.unlink(path.join(CHATS_DIR, name)); } catch { /* ignore */ }
+      }
+    }
   });
   await storeWriteQueue;
 }
@@ -384,13 +484,13 @@ function localApiPlugin(): Plugin {
       if (!url.pathname.startsWith("/api/ustura/")) return next();
       try {
         if (req.method === "GET" && url.pathname === "/api/ustura/store") {
-          return json(res, 200, { store: await readStoreFile(), file: STORE_FILE });
+          return json(res, 200, { store: await readStoreFile(), dir: STORE_DIR, chats: CHATS_DIR });
         }
 
         if (req.method === "PUT" && url.pathname === "/api/ustura/store") {
           const incoming = await bodyJson(req);
           await writeStoreFile(incoming.store);
-          return json(res, 200, { ok: true, file: STORE_FILE });
+          return json(res, 200, { ok: true, dir: STORE_DIR, chats: CHATS_DIR });
         }
 
         if (req.method === "GET" && url.pathname === "/api/ustura/providers") {

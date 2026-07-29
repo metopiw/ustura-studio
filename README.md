@@ -33,7 +33,7 @@ Author: **mertpivvo** · GitHub: [@metopiw](https://github.com/metopiw)
 On first run: **Settings → Providers** and paste your API key.  
 Keys are written only to local `api.txt` — never to browser storage.
 
-> **Note:** Chat history lives under `sohbet gecmisi\`. Those files are personal; they are **not** in the repo. Don’t share them.
+> **Note:** Chat history lives under `sohbet gecmisi/sohbetler/` (one JSON file per chat). Those files are personal; they are **not** in the repo. Don’t share them.
 
 ### From the Release zip
 
@@ -66,7 +66,7 @@ npm run build    # production build
 | What | Where |
 |------|--------|
 | API keys | local `api.txt` only |
-| Chats / memory | `sohbet gecmisi\sohbetler.json` (local) |
+| Chats / memory | `sohbet gecmisi/sohbetler/{id}.json` + `meta.json` (local) |
 | On GitHub | source + UI assets only |
 
 `api.txt`, chat files, and personal data are **intentionally** gitignored.
@@ -124,7 +124,7 @@ Geliştirici: **mertpivvo** · GitHub: [@metopiw](https://github.com/metopiw)
 İlk açılışta **Ayarlar → Sağlayıcılar** bölümünden API anahtarınızı ekleyin.  
 Anahtar yalnızca yerelde `api.txt` dosyasına yazılır; tarayıcıya kaydedilmez.
 
-> **Not:** Sohbet geçmişi `sohbet gecmisi\` klasöründe tutulur. Bu dosyalar kişiseldir; repoda yoktur ve paylaşmayın.
+> **Not:** Sohbet geçmişi `sohbet gecmisi/sohbetler/` altında (her sohbet ayrı JSON). Bu dosyalar kişiseldir; repoda yoktur ve paylaşmayın.
 
 ### Release zip ile
 
@@ -157,7 +157,7 @@ npm run build    # üretim derlemesi
 | Ne | Nerede |
 |----|--------|
 | API anahtarları | yalnızca `api.txt` (yerel) |
-| Sohbet / bellek | `sohbet gecmisi\sohbetler.json` (yerel) |
+| Sohbet / bellek | `sohbet gecmisi/sohbetler/{id}.json` + `meta.json` (yerel) |
 | GitHub’a giden | kaynak kod + arayüz varlıkları |
 
 `api.txt`, sohbet dosyaları ve kişisel veriler **bilinçli olarak** `.gitignore` içindedir.

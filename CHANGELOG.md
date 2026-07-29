@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v0.5.1 — 2026-07-29
+### Depolama
+- Sohbetler artık **tek dev JSON değil**
+- `sohbet gecmisi/sohbetler/{id}.json` — her konuşma ayrı
+- `sohbet gecmisi/meta.json` — bellek + ayarlar
+- Eski `sohbetler.json` otomatik migrate → `.bak`
+
 ## v0.5.0 — 2026-07-29
 ### Sağlayıcılar
 - **Cloudflare Workers AI** hazır sağlayıcı (ACCOUNT_ID + katalog model listesi)
@@ -13,7 +20,7 @@
 - Cloudflare plan hataları Türkçe özetlenir
 
 ### Not
-- Llama 4 Scout: Meta 10M iddiası; Cloudflare host limiti ~131K (bütçe CF limitine göre)
+- Llama 4 Scout: Meta 10M iddiası; Cloudflare host limiti ~131K
 - GLM 5.2 Cloudflare free’de çoğu hesapta kapalı (Workers Paid)
 
 ## v0.4.0 — 2026-07-28
@@ -22,17 +29,9 @@
 - MIT lisans, README, katkı / güvenlik notları
 
 ### Arayüz
-- Premium koyu tema + çelik mavi vurgu (ayarlar turuncusu kaldırıldı)
-- Marka logosu, arka plan duvar kağıdı (Hermes tarzı cam paneller)
-- Sağlayıcı logoları (NVIDIA / Gemini / Groq / OpenRouter)
-- Kullanıcı mesajında gereksiz “Sen” etiketi kaldırıldı
+- Premium koyu tema + çelik mavi vurgu
+- Marka logosu, arka plan, sağlayıcı logoları
 - Sağ alt: `by mertpivvo` · Hakkında: github.com/metopiw
 
-### Korunan
-- Yerel API anahtarları / sohbet geçmişi diske özel kalır
-- Diff, persona, mod, düşünme, bellek, vision, güven skoru
-
 ## 2026-07-27 — ustura.exe launcher
-- `ustura.exe` eklendi: yanında duran `ustura.bat`’ı çalıştırır (konsolsuz GUI)
-- Marka ikon: `ustura.ico`
-- Kaynak: `tools/UsturaLauncher.cs`
+- `ustura.exe` + `ustura.ico` + `tools/UsturaLauncher.cs`

@@ -644,7 +644,7 @@ export function Settings({ section, onClose }: { section: SettingsSection; onClo
             </button>
           ))}
           <div className="set-nav-foot">
-            <span>USTURA v0.5.0</span>
+            <span>USTURA v0.5.1</span>
             <span>yerel · MIT</span>
           </div>
         </nav>
