@@ -707,6 +707,8 @@ body::before {
 .avatar.ai.logo-gemini { background: #000; }
 .avatar.ai.logo-groq { background: rgba(255,255,255,0.06); }
 .avatar.ai.logo-openrouter { background: rgba(255,255,255,0.06); }
+.avatar.ai.logo-cloudflare { background: #F38020; }
+.avatar.ai.logo-cerebras { background: #F15A29; }
 .avatar svg { display: block; }
 .avatar .brand-logo,
 .pc-logo .brand-logo {
@@ -967,6 +969,12 @@ body::before {
   border-radius: 2px;
   display: inline-block;
 }
+.budget-detail .budget-model {
+  width: 100%;
+  color: var(--txt-2);
+  font-size: 11px;
+}
+.budget-detail .budget-model b { color: var(--steel-2); font-weight: 600; }
 .budget-note { margin-left: auto; opacity: 0.75; }
 
 /* diff pair */

@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 interface ProviderRecord {
   id: string;
   name: string;
-  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "custom";
+  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
   kind: "gemini" | "openai";
   key: string;
   model: string;
@@ -33,7 +33,7 @@ const defaults = {
 } as const;
 
 function cleanProvider(input: any): ProviderRecord {
-  const provider = ["gemini", "nvidia", "openrouter", "groq", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
+  const provider = ["gemini", "nvidia", "openrouter", "groq", "cloudflare", "cerebras", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
   const kind = provider === "gemini" ? "gemini" : "openai";
   return {
     id: String(input?.id || crypto.randomUUID()),
@@ -174,7 +174,20 @@ function providerBase(p: ProviderRecord) {
   if (p.provider === "nvidia") return "https://integrate.api.nvidia.com/v1";
   if (p.provider === "openrouter") return "https://openrouter.ai/api/v1";
   if (p.provider === "groq") return "https://api.groq.com/openai/v1";
-  return (p.baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
+  if (p.provider === "cerebras") return "https://api.cerebras.ai/v1";
+  // Cloudflare: account-specific OpenAI-compatible Workers AI endpoint (user fills ACCOUNT_ID).
+  if (p.provider === "cloudflare") {
+    const base = (p.baseUrl || "").replace(/\/$/, "");
+    if (!base || base.includes("ACCOUNT_ID") || !base.includes("cloudflare.com")) {
+      throw new Error("Cloudflare Base URL eksik veya geçersiz. Ayarlar → Sağlayıcılar → Base URL içine hesap kimliğinizi yazın: https://api.cloudflare.com/client/v4/accounts/HESAP_ID/ai/v1");
+    }
+    return base;
+  }
+  const base = (p.baseUrl || "").replace(/\/$/, "");
+  if (p.provider === "custom" && !base) {
+    throw new Error("Özel sağlayıcı için Base URL zorunlu. Cloudflare kullanıyorsanız Servis olarak Cloudflare seçin.");
+  }
+  return base || "https://api.openai.com/v1";
 }
 
 function authHeaders(p: ProviderRecord) {
@@ -188,7 +201,16 @@ function authHeaders(p: ProviderRecord) {
 
 async function upstreamError(resp: Response) {
   const text = await resp.text();
-  return text || `${resp.status} ${resp.statusText}`;
+  if (!text) return `${resp.status} ${resp.statusText}`;
+  try {
+    const j = JSON.parse(text);
+    const cf = j?.errors?.[0]?.message || j?.error?.message || j?.messages?.[0];
+    if (cf && /not available on the Workers Free plan|requires a Workers Paid/i.test(String(cf))) {
+      return "Bu model Cloudflare ücretsiz planda yok (Workers Paid gerekir). Free için örn. @cf/zai-org/glm-4.7-flash seçin.";
+    }
+    if (cf) return String(cf);
+  } catch { /* raw text */ }
+  return text;
 }
 
 async function listModels(p: ProviderRecord) {
@@ -202,6 +224,48 @@ async function listModels(p: ProviderRecord) {
       .filter((m: any) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
       .map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name, context: m.inputTokenLimit || null }))
       .filter((m: any) => m.id);
+  }
+
+  // Cloudflare Workers AI: OpenAI /models yok — catalog endpoint kullanılır.
+  if (p.provider === "cloudflare") {
+    const base = providerBase(p);
+    const m = base.match(/\/accounts\/([^/]+)\//i);
+    if (!m?.[1]) throw new Error("Cloudflare Base URL'den hesap kimliği okunamadı.");
+    const accountId = m[1];
+    const out: any[] = [];
+    let page = 1;
+    while (page <= 20) {
+      const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/catalog/models?page=${page}&per_page=100`;
+      const resp = await fetch(url, { headers: authHeaders(p) });
+      if (!resp.ok) throw new Error("Cloudflare model listesi alınamadı: " + await upstreamError(resp));
+      const data: any = await resp.json();
+      if (data?.success === false) {
+        const msg = (data.errors || []).map((e: any) => e.message || e.code).join("; ") || "bilinmeyen hata";
+        throw new Error("Cloudflare model listesi alınamadı: " + msg);
+      }
+      const arr = data?.result || data?.result?.models || data?.models || [];
+      const list = Array.isArray(arr) ? arr : [];
+      for (const item of list) {
+        const id = String(item.id || item.name || item.model || "").trim();
+        if (!id) continue;
+        // Text generation / chat-capable models preferred; keep all with id if task unclear.
+        const task = String(item.task?.name || item.task || item.type || "").toLowerCase();
+        if (task && !/text|chat|generation|llm|instruct|conversation/.test(task) && /image|speech|embed|classif|translat|whisper|tts|asr|vision-only/.test(task)) {
+          continue;
+        }
+        out.push({
+          id: id.startsWith("@cf/") || id.startsWith("@hf/") ? id : id.includes("/") ? id : `@cf/${id}`,
+          name: item.name || item.display_name || item.description || id,
+          context: item.context_window || item.max_tokens || item.context || null,
+        });
+      }
+      const total = Number(data?.result_info?.total_count || data?.result_info?.count || 0);
+      if (!list.length || out.length >= total || list.length < 100) break;
+      page += 1;
+    }
+    // de-dupe
+    const seen = new Set<string>();
+    return out.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
   }
 
   const resp = await fetch(providerBase(p) + "/models", { headers: authHeaders(p) });
@@ -248,8 +312,9 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string) {
 
   const body: any = { model: p.model, messages: context, stream: true, temperature: 0.7 };
   if (lvl) {
+    // Cloudflare Workers AI generally ignores/rejects OpenAI reasoning params — skip.
     if (p.provider === "openrouter") body.reasoning = lvl === "off" ? { enabled: false } : { effort: EFFORT[lvl] };
-    else body.reasoning_effort = EFFORT[lvl];
+    else if (p.provider !== "cloudflare" && p.provider !== "cerebras") body.reasoning_effort = EFFORT[lvl];
   }
   return fetch(providerBase(p) + "/chat/completions", {
     method: "POST",

@@ -10,6 +10,8 @@ const BRAND_LOGO: Partial<Record<ProviderSource, string>> = {
   gemini: "/brands/gemini-avatar.png",
   groq: "/brands/groq-avatar.png",
   openrouter: "/brands/openrouter-avatar.png",
+  cloudflare: "/brands/cloudflare-avatar.png",
+  cerebras: "/brands/cerebras-avatar.png",
 };
 
 function BrandLogo({ kind, size = 16 }: { kind: ProviderSource | "user" | "unknown"; size?: number }) {
@@ -52,6 +54,8 @@ function guessSource(name?: string, model?: string, providers?: ProviderCfg[]): 
   if (/gemini|google/.test(s)) return "gemini";
   if (/groq/.test(s)) return "groq";
   if (/openrouter/.test(s)) return "openrouter";
+  if (/cloudflare|@cf\//.test(s)) return "cloudflare";
+  if (/cerebras/.test(s)) return "cerebras";
   return "unknown";
 }
 
@@ -360,28 +364,66 @@ export function Topbar({ onSettings }: { onSettings: (s: SettingsSection) => voi
 }
 
 /* ---------------- Context budget ---------------- */
+function resolveModelCtx(model?: string, provider?: ProviderSource): number {
+  if (!model) return 128000;
+  if (provider && PRESETS[provider]) {
+    const hit = PRESETS[provider].models.find((m) => m.id === model);
+    if (hit?.ctx) return hit.ctx;
+  }
+  for (const preset of Object.values(PRESETS)) {
+    const hit = preset.models.find((m) => m.id === model);
+    if (hit?.ctx) return hit.ctx;
+  }
+  // heuristics
+  const s = model.toLowerCase();
+  if (/1m|1000k|1048576/.test(s)) return 1048576;
+  if (/262|256k/.test(s)) return 262144;
+  if (/128k|131k/.test(s)) return 131072;
+  return 128000;
+}
+
+function fmtCtx(n: number) {
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1) + "M";
+  if (n >= 1000) return Math.round(n / 1000) + "K";
+  return String(n);
+}
+
 function Budget({ msgs, personaSystem }: { msgs: Msg[]; personaSystem: string }) {
+  const { providers, activeProvider } = useStore();
   const [open, setOpen] = useState(false);
+  const p = providers.find((x) => x.id === activeProvider);
+  const cap = resolveModelCtx(p?.model, p?.provider);
   const seg = [
     { label: "persona talimatı", v: estTokens(personaSystem), c: "var(--teal)" },
-    { label: "sohbet geçmişi", v: msgs.filter((m) => !m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--amber)" },
+    { label: "sohbet geçmişi", v: msgs.filter((m) => !m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--steel)" },
     { label: "dondurulmuş (gönderilmiyor)", v: msgs.filter((m) => m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--txt-3)" },
   ];
-  const cap = 128000;
   const total = seg.reduce((a, s) => a + s.v, 0);
+  const pct = Math.min(100, Math.round((total / cap) * 100));
+  const heat = pct >= 85 ? "var(--red)" : pct >= 60 ? "var(--amber)" : "var(--steel)";
   return (
     <div className="budget">
       <button className="budget-head" onClick={() => setOpen((o) => !o)}
-        title="Modele her mesajda gönderilen bağlamın tahmini boyutu. Doldukça eski mesajları 'dondur' ile bütçe dışı bırakabilirsiniz.">
-        <span className="bar">{seg.map((s, i) => <i key={i} style={{ width: Math.min(100, (s.v / cap) * 100) + "%", background: s.c }} />)}</span>
-        <span className="budget-txt">Bağlam ~{total.toLocaleString("tr-TR")} / {(cap / 1000).toLocaleString("tr-TR")}K {open ? "▴" : "▾"}</span>
+        title="Aktif modelin bağlam penceresine göre tahmini doluluk. Doldukça eski mesajları dondurun.">
+        <span className="bar">
+          <i style={{ width: Math.min(100, (total / cap) * 100) + "%", background: heat }} />
+        </span>
+        <span className="budget-txt">
+          Bağlam %{pct} · ~{total.toLocaleString("tr-TR")} / {fmtCtx(cap)}
+          {p?.model ? ` · ${p.model.split("/").pop()}` : ""} {open ? "▴" : "▾"}
+        </span>
       </button>
       {open && (
         <div className="budget-detail">
+          <span className="budget-model">
+            Model: <b>{p?.model || "seçili değil"}</b>
+            {p?.name ? ` (${p.name})` : ""}
+          </span>
+          <span>Pencere: <b>{fmtCtx(cap)}</b> token · doluluk <b>%{pct}</b></span>
           {seg.map((s, i) => (
             <span key={i}><i style={{ background: s.c }} />{s.label} · ~{s.v.toLocaleString("tr-TR")}</span>
           ))}
-          <span className="budget-note">Tahminî değerdir (harf ÷ 4).</span>
+          <span className="budget-note">Tahminî (harf ÷ 4). Gerçek tokenizer modele göre değişir.</span>
         </div>
       )}
     </div>

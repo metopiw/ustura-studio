@@ -121,7 +121,7 @@ export function MemoryPanel() {
 /* ============================================================
    Provider presets
    ============================================================ */
-type ModelOption = { id: string; label: string };
+type ModelOption = { id: string; label: string; ctx?: number };
 type ProviderPreset = { label: string; kind: "gemini" | "openai"; baseUrl?: string; defaultModel: string; models: ModelOption[]; keyHint: string };
 
 export const PRESETS: Record<ProviderSource, ProviderPreset> = {
@@ -129,75 +129,111 @@ export const PRESETS: Record<ProviderSource, ProviderPreset> = {
     label: "Google Gemini", kind: "gemini", defaultModel: "gemini-3.5-flash",
     keyHint: "aistudio.google.com adresinden ücretsiz anahtar alınır",
     models: [
-      { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash — en yeni ve en güçlü Flash" },
-      { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash — güçlü, güncel ücretsiz Flash" },
-      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro — derin muhakeme; ücretsiz kotası düşük" },
-      { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview — güçlü ücretsiz önceki Flash" },
-      { id: "gemini-flash-latest", label: "Gemini Flash Latest — güncel Flash'a otomatik gider" },
-      { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite — yeni, hızlı, multimodal" },
-      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash — dengeli; thinking kapatılabilir" },
-      { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite Latest — güncel Lite'a otomatik gider" },
-      { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite — en hafif seçenek" },
+      { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash — en yeni ve en güçlü Flash", ctx: 1048576 },
+      { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash — güçlü, güncel ücretsiz Flash", ctx: 1048576 },
+      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro — derin muhakeme; ücretsiz kotası düşük", ctx: 1048576 },
+      { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview — güçlü ücretsiz önceki Flash", ctx: 1048576 },
+      { id: "gemini-flash-latest", label: "Gemini Flash Latest — güncel Flash'a otomatik gider", ctx: 1048576 },
+      { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite — yeni, hızlı, multimodal", ctx: 1048576 },
+      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash — dengeli; thinking kapatılabilir", ctx: 1048576 },
+      { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite Latest — güncel Lite'a otomatik gider", ctx: 1048576 },
+      { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite — en hafif seçenek", ctx: 1048576 },
     ],
   },
   nvidia: {
     label: "NVIDIA NIM", kind: "openai", baseUrl: "https://integrate.api.nvidia.com/v1", defaultModel: "nvidia/nemotron-3-super-120b-a12b",
     keyHint: "build.nvidia.com adresinden ücretsiz anahtar alınır",
     models: [
-      { id: "deepseek-ai/deepseek-v4-pro", label: "DeepSeek V4 Pro — üst seviye muhakeme" },
-      { id: "deepseek-ai/deepseek-v4-flash", label: "DeepSeek V4 Flash — V4 kalitesine yakın, daha hızlı" },
-      { id: "z-ai/glm-5.2", label: "GLM 5.2 — agent ve karmaşık görevler" },
-      { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra — NVIDIA'nın en büyüğü" },
-      { id: "mistralai/mistral-large-3-675b-instruct-2512", label: "Mistral Large 3 — büyük ve dengeli" },
-      { id: "minimaxai/minimax-m3", label: "MiniMax M3 — genel amaçlı güçlü" },
-      { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B — açık ağırlıklı güçlü muhakeme" },
-      { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super — kalite/hız dengesi" },
-      { id: "mistralai/mistral-small-4-119b-2603", label: "Mistral Small 4 — yeni ve verimli" },
-      { id: "mistralai/mistral-medium-3.5-128b", label: "Mistral Medium 3.5 — sağlam genel sohbet" },
-      { id: "stepfun-ai/step-3.7-flash", label: "Step 3.7 Flash — önerilen hızlı başlangıç" },
-      { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Nemotron Super 49B — olgun seçenek" },
-      { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B — küçük ve hızlı" },
-      { id: "nvidia/nemotron-3-nano-30b-a3b", label: "Nemotron 3 Nano — verimli muhakeme" },
+      { id: "deepseek-ai/deepseek-v4-pro", label: "DeepSeek V4 Pro — üst seviye muhakeme", ctx: 163840 },
+      { id: "deepseek-ai/deepseek-v4-flash", label: "DeepSeek V4 Flash — V4 kalitesine yakın, daha hızlı", ctx: 163840 },
+      { id: "z-ai/glm-5.2", label: "GLM 5.2 — agent ve karmaşık görevler", ctx: 202752 },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra — NVIDIA'nın en büyüğü", ctx: 262144 },
+      { id: "mistralai/mistral-large-3-675b-instruct-2512", label: "Mistral Large 3 — büyük ve dengeli", ctx: 262144 },
+      { id: "minimaxai/minimax-m3", label: "MiniMax M3 — genel amaçlı güçlü", ctx: 204800 },
+      { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B — açık ağırlıklı güçlü muhakeme", ctx: 131072 },
+      { id: "nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super — kalite/hız dengesi", ctx: 262144 },
+      { id: "mistralai/mistral-small-4-119b-2603", label: "Mistral Small 4 — yeni ve verimli", ctx: 131072 },
+      { id: "mistralai/mistral-medium-3.5-128b", label: "Mistral Medium 3.5 — sağlam genel sohbet", ctx: 131072 },
+      { id: "stepfun-ai/step-3.7-flash", label: "Step 3.7 Flash — önerilen hızlı başlangıç", ctx: 65536 },
+      { id: "nvidia/llama-3.3-nemotron-super-49b-v1.5", label: "Nemotron Super 49B — olgun seçenek", ctx: 131072 },
+      { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B — küçük ve hızlı", ctx: 131072 },
+      { id: "nvidia/nemotron-3-nano-30b-a3b", label: "Nemotron 3 Nano — verimli muhakeme", ctx: 131072 },
     ],
   },
   groq: {
     label: "Groq", kind: "openai", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "openai/gpt-oss-120b",
     keyHint: "console.groq.com adresinden ücretsiz anahtar alınır",
     models: [
-      { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B — en güçlü üretim muhakemesi" },
-      { id: "qwen/qwen3.6-27b", label: "Qwen 3.6 27B — yeni hızlı reasoning önizlemesi" },
-      { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B — güçlü ve kararlı genel sohbet" },
-      { id: "groq/compound", label: "Groq Compound — araç kullanan ücretsiz sistem" },
-      { id: "groq/compound-mini", label: "Groq Compound Mini — daha hafif araç sistemi" },
-      { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B — hızlı ve verimli" },
-      { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B Instant — en hızlı hafif model" },
+      { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B — en güçlü üretim muhakemesi", ctx: 131072 },
+      { id: "qwen/qwen3.6-27b", label: "Qwen 3.6 27B — yeni hızlı reasoning önizlemesi", ctx: 131072 },
+      { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B — güçlü ve kararlı genel sohbet", ctx: 131072 },
+      { id: "groq/compound", label: "Groq Compound — araç kullanan ücretsiz sistem", ctx: 131072 },
+      { id: "groq/compound-mini", label: "Groq Compound Mini — daha hafif araç sistemi", ctx: 131072 },
+      { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B — hızlı ve verimli", ctx: 131072 },
+      { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B Instant — en hızlı hafif model", ctx: 131072 },
     ],
   },
   openrouter: {
     label: "OpenRouter", kind: "openai", baseUrl: "https://openrouter.ai/api/v1", defaultModel: "openrouter/free",
     keyHint: "openrouter.ai adresinden anahtar alınır; :free modeller ücretsizdir",
     models: [
-      { id: "openrouter/free", label: "Free Models Router — çalışan ücretsiz modele otomatik gider" },
-      { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra — ücretsiz · 1M bağlam" },
-      { id: "nvidia/nemotron-3-super-120b-a12b:free", label: "Nemotron 3 Super — ücretsiz · 262K bağlam" },
-      { id: "inclusionai/ling-3.0-flash:free", label: "Ling 3.0 Flash — ücretsiz · 262K bağlam" },
-      { id: "poolside/laguna-m1:free", label: "Poolside Laguna M1 — ücretsiz · 262K bağlam" },
-      { id: "cohere/north-mini-code:free", label: "Cohere North Mini Code — ücretsiz · 256K bağlam" },
-      { id: "nvidia/nemotron-3-nano-30b-a3b:free", label: "Nemotron 3 Nano 30B — ücretsiz · 256K bağlam" },
-      { id: "openai/gpt-oss-20b:free", label: "GPT-OSS 20B — ücretsiz · 131K bağlam" },
-      { id: "nvidia/nemotron-nano-9b-v2:free", label: "Nemotron Nano 9B V2 — ücretsiz · 128K bağlam" },
-      { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 26B — ücretsiz · 262K bağlam" },
+      { id: "openrouter/free", label: "Free Models Router — çalışan ücretsiz modele otomatik gider", ctx: 131072 },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra — ücretsiz · 1M bağlam", ctx: 1000000 },
+      { id: "nvidia/nemotron-3-super-120b-a12b:free", label: "Nemotron 3 Super — ücretsiz · 262K bağlam", ctx: 262144 },
+      { id: "inclusionai/ling-3.0-flash:free", label: "Ling 3.0 Flash — ücretsiz · 262K bağlam", ctx: 262144 },
+      { id: "poolside/laguna-m1:free", label: "Poolside Laguna M1 — ücretsiz · 262K bağlam", ctx: 262144 },
+      { id: "cohere/north-mini-code:free", label: "Cohere North Mini Code — ücretsiz · 256K bağlam", ctx: 256000 },
+      { id: "nvidia/nemotron-3-nano-30b-a3b:free", label: "Nemotron 3 Nano 30B — ücretsiz · 256K bağlam", ctx: 256000 },
+      { id: "openai/gpt-oss-20b:free", label: "GPT-OSS 20B — ücretsiz · 131K bağlam", ctx: 131072 },
+      { id: "nvidia/nemotron-nano-9b-v2:free", label: "Nemotron Nano 9B V2 — ücretsiz · 128K bağlam", ctx: 128000 },
+      { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 26B — ücretsiz · 262K bağlam", ctx: 262144 },
+    ],
+  },
+  cloudflare: {
+    label: "Cloudflare", kind: "openai",
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
+    defaultModel: "@cf/moonshotai/kimi-k2.7-code",
+    keyHint: "API Tokens (Workers AI) + Base URL'de ACCOUNT_ID. Bağlam penceresi = Cloudflare'ın desteklediği limit (Meta 10M iddiası ≠ CF limiti).",
+    models: [
+      // ctx = Cloudflare Workers AI docs'taki context window (host limiti)
+      { id: "@cf/moonshotai/kimi-k2.7-code", label: "Kimi K2.7 Code — en güçlü kod · 262K", ctx: 262144 },
+      { id: "@cf/moonshotai/kimi-k2.6", label: "Kimi K2.6 — muhakeme + tool/vision · 262K", ctx: 262144 },
+      { id: "@cf/openai/gpt-oss-120b", label: "GPT-OSS 120B — üretim muhakemesi · ~128K", ctx: 131072 },
+      { id: "@cf/zai-org/glm-4.7-flash", label: "GLM 4.7 Flash — free, hızlı · 131K", ctx: 131072 },
+      { id: "@cf/meta/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout — CF host 131K (Meta 10M iddiası, CF'de 131K)", ctx: 131000 },
+      { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B FP8 Fast · ~128K", ctx: 131072 },
+      { id: "@cf/nvidia/nemotron-3-super-120b-a12b", label: "Nemotron 3 Super 120B · 262K", ctx: 262144 },
+      { id: "@cf/qwen/qwen3-30b-a3b-fp8", label: "Qwen3 30B A3B · ~128K", ctx: 131072 },
+      { id: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b", label: "DeepSeek R1 Distill 32B · ~128K", ctx: 131072 },
+      { id: "@cf/google/gemma-4-26b-a4b-it", label: "Gemma 4 26B IT · ~128K", ctx: 131072 },
+      { id: "@cf/mistralai/mistral-small-3.1-24b-instruct", label: "Mistral Small 3.1 24B · ~128K", ctx: 131072 },
+      { id: "@cf/meta/llama-3.1-70b-instruct", label: "Llama 3.1 70B · ~128K", ctx: 131072 },
+      { id: "@cf/google/gemma-3-12b-it", label: "Gemma 3 12B IT · ~128K", ctx: 131072 },
+      { id: "@cf/meta/llama-3.1-8b-instruct", label: "Llama 3.1 8B — hızlı/zayıf · ~128K", ctx: 131072 },
+      { id: "@cf/zai-org/glm-5.2", label: "GLM 5.2 — çoğu free hesapta PAID · 262K", ctx: 262144 },
+    ],
+  },
+  cerebras: {
+    label: "Cerebras", kind: "openai",
+    baseUrl: "https://api.cerebras.ai/v1",
+    defaultModel: "gpt-oss-120b",
+    keyHint: "cloud.cerebras.ai — ücretsiz katman (yaklaşık 1M token/gün, kart gerekmez). Katalog zaman zaman değişir; listeden çekebilirsiniz. Aşırı hızlı çıkarım.",
+    models: [
+      { id: "gpt-oss-120b", label: "GPT-OSS 120B — güçlü muhakeme (önerilen)", ctx: 131072 },
+      { id: "zai-glm-4.7", label: "Z.ai GLM 4.7 — hızlı (katalogda varsa)", ctx: 131072 },
+      { id: "llama-3.3-70b", label: "Llama 3.3 70B — genel (katalogda varsa)", ctx: 131072 },
+      { id: "qwen-3-32b", label: "Qwen 3 32B — dengeli (katalogda varsa)", ctx: 131072 },
     ],
   },
   custom: {
     label: "Özel (OpenAI-uyumlu)", kind: "openai", defaultModel: "",
-    keyHint: "OpenAI /chat/completions uyumlu herhangi bir servis",
+    keyHint: "OpenAI /chat/completions uyumlu herhangi bir servis — Base URL zorunlu (boş bırakırsanız api.openai.com'a gider)",
     models: [],
   },
 };
 
 const SOURCE_BADGE: Record<ProviderSource, string> = {
-  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", custom: "Özel",
+  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
 };
 
 function makeDraft(provider: ProviderSource = "gemini"): ProviderCfg {
@@ -264,7 +300,18 @@ function ProvidersSection() {
     if (!draft.name.trim()) { setError("Sağlayıcı adı boş olamaz."); return; }
     if (!draft.model.trim()) { setError("Listeden model seçin veya model kimliğini elle yazın."); return; }
     if (!draft.key && !draft.hasKey) { setError("API anahtarı boş olamaz."); return; }
-    saveProvider({ ...draft, name: draft.name.trim(), model: draft.model.trim(), baseUrl: draft.baseUrl?.trim() || undefined });
+    const base = (draft.baseUrl || "").trim();
+    if (draft.provider === "cloudflare") {
+      if (!base || base.includes("ACCOUNT_ID") || !/cloudflare\.com/i.test(base)) {
+        setError("Cloudflare Base URL eksik. ACCOUNT_ID yerine Cloudflare hesap kimliğinizi yazın. Örnek: https://api.cloudflare.com/client/v4/accounts/xxxxxxxx/ai/v1");
+        return;
+      }
+    }
+    if (draft.provider === "custom" && !base) {
+      setError("Özel sağlayıcı için Base URL zorunlu. Cloudflare ise Servis listesinden Cloudflare seçin.");
+      return;
+    }
+    saveProvider({ ...draft, name: draft.name.trim(), model: draft.model.trim(), baseUrl: base || undefined });
     setDraft(null);
   };
 
@@ -514,7 +561,7 @@ function PersonasSection() {
    ============================================================ */
 function HelpSection() {
   const items: { t: string; d: string }[] = [
-    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA NIM, OpenRouter, Groq veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
+    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
     { t: "Persona", d: "Modelin kimliği ve üslubu. Her sohbet kendi personasını taşır; üst bardan değiştirebilirsiniz." },
     { t: "Mod", d: "Yanıtın düşünme kalıbı: Şüpheci kanıt ister, Çelik-adam karşı görüşü en güçlü haliyle kurar, Şeytanın avukatı karşı argüman üretir, İlk prensip kökten türetir, Özet kısa keser. Normal modda ek talimat yoktur." },
     { t: "Karşılaştırma (diff)", d: "Açıkken sorunuz iki sağlayıcıya birden gider. İki yanıt yan yana akar; 'Satır farkını göster' ile farklılıkları renkli görürsünüz." },
@@ -597,7 +644,7 @@ export function Settings({ section, onClose }: { section: SettingsSection; onClo
             </button>
           ))}
           <div className="set-nav-foot">
-            <span>USTURA v0.4.0</span>
+            <span>USTURA v0.5.0</span>
             <span>yerel · MIT</span>
           </div>
         </nav>

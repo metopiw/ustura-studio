@@ -21,7 +21,7 @@ export interface Msg {
   imageDesc?: string;           // Gemini vision bridge output, sent to non-vision models
 }
 export interface Persona { id: string; name: string; system: string; }
-export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "custom";
+export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
 export interface ProviderCfg {
   id: string;
   name: string;
@@ -74,7 +74,7 @@ export const similarity = (a: string, b: string) => {
 
 const LEGACY_KEY = "ustura.v1";
 const normalizeProvider = (p: any): ProviderCfg => {
-  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : "custom");
+  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
   return {
     id: p?.id || uid(),
     name: p?.name || provider,
