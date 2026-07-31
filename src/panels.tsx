@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { diffLines } from "diff";
 import { useStore } from "./store";
-import { uid, fmtDate, MODES, MODE_NORMAL_DESC, type ProviderCfg, type ProviderSource, type Persona, type MemItem } from "./lib";
+import { uid, fmtDate, MODES, MODE_NORMAL_DESC, MODE_NORMAL_DESC_EN, modeDesc, modeLabel, type ProviderCfg, type ProviderSource, type Persona, type MemItem } from "./lib";
+import { ui } from "./i18n";
 
-export type SettingsSection = "providers" | "general" | "personas" | "help";
+export type SettingsSection = "providers" | "web" | "general" | "personas" | "help";
+
+function useUi() {
+  const language = useStore((s) => s.language);
+  return { language, t: (tr: string, en: string) => ui(language, tr, en) };
+}
 
 /* ============================================================
    Command palette (Ctrl K)
@@ -13,26 +19,28 @@ export function CommandPalette({ onSettings }: { onSettings: (s: SettingsSection
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
+  const { t, language } = useUi();
 
   useEffect(() => { if (palette) { setQ(""); setSel(0); setTimeout(() => ref.current?.focus(), 0); } }, [palette]);
 
   const cmds = useMemo(() => {
     const base: { k: string; label: string; desc?: string; run: () => void }[] = [
-      { k: "sohbet", label: "Yeni sohbet", run: () => newConv() },
-      ...convs.slice(0, 8).map((c) => ({ k: "sohbet", label: "Sohbete git: " + c.title, run: () => setActive(c.id) })),
-      { k: "mod", label: "Mod: Normal", desc: MODE_NORMAL_DESC, run: () => setMode("normal" as const) },
-      ...MODES.map((m) => ({ k: "mod", label: "Mod: " + m.label, desc: m.desc, run: () => setMode(m.id) })),
-      ...personas.map((p) => ({ k: "persona", label: "Persona → " + p.name, desc: p.system.slice(0, 60), run: () => useStore.getState().setPersona(active, p.id) })),
-      { k: "araç", label: "Karşılaştırmayı aç / kapat", desc: "Aynı soruyu iki sağlayıcıya sorar", run: () => toggleDiff() },
-      { k: "araç", label: "Bellek defterini aç", desc: "Kalıcı notları görüntüle / ekle", run: () => toggleMem() },
-      { k: "ayar", label: "Ayarlar: Sağlayıcılar", run: () => onSettings("providers") },
-      { k: "ayar", label: "Ayarlar: Genel", run: () => onSettings("general") },
-      { k: "ayar", label: "Ayarlar: Personalar", run: () => onSettings("personas") },
-      { k: "ayar", label: "Yardım & Hakkında", run: () => onSettings("help") },
+      { k: t("sohbet", "chat"), label: t("Yeni sohbet", "New chat"), run: () => newConv() },
+      ...convs.slice(0, 8).map((c) => ({ k: t("sohbet", "chat"), label: t("Sohbete git: ", "Go to chat: ") + c.title, run: () => setActive(c.id) })),
+      { k: t("mod", "mode"), label: t("Mod: Normal", "Mode: Normal"), desc: language === "en" ? MODE_NORMAL_DESC_EN : MODE_NORMAL_DESC, run: () => setMode("normal" as const) },
+      ...MODES.map((m) => ({ k: t("mod", "mode"), label: t("Mod: ", "Mode: ") + modeLabel(m, language), desc: modeDesc(m, language), run: () => setMode(m.id) })),
+      ...personas.map((p) => ({ k: "persona", label: "Persona → " + (p.id === "std" ? t("Standart", "Standard") : p.name), desc: p.system.slice(0, 60), run: () => useStore.getState().setPersona(active, p.id) })),
+      { k: t("araç", "tool"), label: t("Karşılaştırmayı aç / kapat", "Toggle compare"), desc: t("Aynı soruyu iki sağlayıcıya sorar", "Ask two providers the same question"), run: () => toggleDiff() },
+      { k: t("araç", "tool"), label: t("Bellek defterini aç", "Open memory notebook"), desc: t("Kalıcı notları görüntüle / ekle", "View or add persistent notes"), run: () => toggleMem() },
+      { k: t("ayar", "setting"), label: t("Ayarlar: Sağlayıcılar", "Settings: Providers"), run: () => onSettings("providers") },
+      { k: t("ayar", "setting"), label: t("Ayarlar: Web araması", "Settings: Web search"), run: () => onSettings("web") },
+      { k: t("ayar", "setting"), label: t("Ayarlar: Genel", "Settings: General"), run: () => onSettings("general") },
+      { k: t("ayar", "setting"), label: t("Ayarlar: Personalar", "Settings: Personas"), run: () => onSettings("personas") },
+      { k: t("ayar", "setting"), label: t("Yardım & Hakkında", "Help & About"), run: () => onSettings("help") },
     ];
     const f = q.trim().toLowerCase();
     return f ? base.filter((c) => (c.label + " " + (c.desc || "")).toLowerCase().includes(f)) : base;
-  }, [q, personas, convs, active]);
+  }, [q, personas, convs, active, language]);
 
   useEffect(() => setSel(0), [q]);
   if (!palette) return null;
@@ -45,7 +53,7 @@ export function CommandPalette({ onSettings }: { onSettings: (s: SettingsSection
           <input
             ref={ref}
             value={q}
-            placeholder="Komut, mod, persona veya sohbet ara…"
+            placeholder={t("Komut, mod, persona veya sohbet ara…", "Search commands, modes, personas, or chats…")}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(cmds.length - 1, s + 1)); }
@@ -66,7 +74,7 @@ export function CommandPalette({ onSettings }: { onSettings: (s: SettingsSection
               <span className="k">{c.k}</span>
             </div>
           ))}
-          {!cmds.length && <div className="item"><span style={{ opacity: .5 }}>Sonuç yok</span></div>}
+          {!cmds.length && <div className="item"><span style={{ opacity: .5 }}>{t("Sonuç yok", "No results")}</span></div>}
         </div>
       </div>
     </div>
@@ -79,6 +87,7 @@ export function CommandPalette({ onSettings }: { onSettings: (s: SettingsSection
 export function MemoryPanel() {
   const { memPanel, toggleMem, memory, delMemory, addMemory } = useStore();
   const [t, setT] = useState("");
+  const { t: tr, language } = useUi();
   if (!memPanel) return null;
   return (
     <>
@@ -86,29 +95,29 @@ export function MemoryPanel() {
       <div className="drawer">
         <header>
           <div>
-            <h3>Bellek defteri</h3>
-            <p>Buraya yazdıklarınız, sorunuzla ilgiliyse modele “hatırlatma” olarak eklenir. Bilgisayarınızda <b>sohbet gecmisi</b> klasörüne kaydedilir; tarayıcı deposu kullanılmaz.</p>
+            <h3>{tr("Bellek defteri", "Memory notebook")}</h3>
+            <p>{tr("Buraya yazdıklarınız, sorunuzla ilgiliyse modele “hatırlatma” olarak eklenir. Bilgisayarınızda sohbet gecmisi klasörüne kaydedilir; tarayıcı deposu kullanılmaz.", "Notes written here are added as reminders when relevant to your question. They are saved in the sohbet gecmisi folder on your computer; browser storage is not used.")}</p>
           </div>
-          <button className="iconbtn" onClick={toggleMem} title="Kapat">✕</button>
+          <button className="iconbtn" onClick={toggleMem} title={tr("Kapat", "Close")}>✕</button>
         </header>
         <div className="drawer-body">
           <div className="mem-add">
-            <textarea rows={2} placeholder="Örn: Adım Deniz, İzmir'de yaşıyorum…" value={t} onChange={(e) => setT(e.target.value)}
+            <textarea rows={2} placeholder={tr("Örn: Adım Deniz, İzmir'de yaşıyorum…", "Example: My name is Deniz and I live in Izmir…")} value={t} onChange={(e) => setT(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (t.trim()) { addMemory(t.trim()); setT(""); } } }} />
-            <button className="btn primary" onClick={() => { if (t.trim()) { addMemory(t.trim()); setT(""); } }}>Ekle</button>
+            <button className="btn primary" onClick={() => { if (t.trim()) { addMemory(t.trim()); setT(""); } }}>{tr("Ekle", "Add")}</button>
           </div>
           {memory.length === 0 && (
             <div className="mem-empty">
               <span className="big">◈</span>
-              <p>Henüz bir şey hatırlanmıyor.<br />Ne bilinirse burada yazar — kara kutu yok.</p>
+              <p>{tr("Henüz bir şey hatırlanmıyor.", "Nothing is remembered yet.")}<br />{tr("Ne bilinirse burada yazar — kara kutu yok.", "Everything remembered appears here — no black box.")}</p>
             </div>
           )}
           {memory.map((m: MemItem) => (
             <div className="mem" key={m.id}>
               <div className="t">{m.text}</div>
               <div className="m">
-                <span>{fmtDate(m.ts)}</span>
-                <button onClick={() => delMemory(m.id)} title="Bu kaydı sil">unut</button>
+                <span>{fmtDate(m.ts, language)}</span>
+                <button onClick={() => delMemory(m.id)} title={tr("Bu kaydı sil", "Delete this entry")}>{tr("unut", "forget")}</button>
               </div>
             </div>
           ))}
@@ -236,6 +245,16 @@ const SOURCE_BADGE: Record<ProviderSource, string> = {
   gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
 };
 
+const KEY_HINT_EN: Record<ProviderSource, string> = {
+  gemini: "Get a free key from aistudio.google.com",
+  nvidia: "Get a free key from build.nvidia.com",
+  groq: "Get a free key from console.groq.com",
+  openrouter: "Get a key from openrouter.ai; :free models are free",
+  cloudflare: "Use an API Token for Workers AI and put ACCOUNT_ID in the Base URL.",
+  cerebras: "cloud.cerebras.ai — free tier, no card required; catalog may change.",
+  custom: "Any OpenAI /chat/completions-compatible service; Base URL is required.",
+};
+
 function makeDraft(provider: ProviderSource = "gemini"): ProviderCfg {
   const preset = PRESETS[provider];
   return { id: uid(), name: preset.label, provider, kind: preset.kind, key: "", model: preset.defaultModel, baseUrl: preset.baseUrl };
@@ -259,6 +278,7 @@ function mergeModels(preset: ModelOption[], remote: any[]): ModelOption[] {
    ============================================================ */
 function ProvidersSection() {
   const { providers, activeProvider, saveProvider, deleteProvider, setActiveProvider } = useStore();
+  const { t, language } = useUi();
   const [draft, setDraft] = useState<ProviderCfg | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -277,7 +297,7 @@ function ProvidersSection() {
 
   const fetchModels = async () => {
     if (!draft) return;
-    if (!draft.key && !draft.hasKey) { setError("Önce API anahtarını girin (kayıtlı sağlayıcıyı düzenliyorsanız anahtar zaten kayıtlıdır)."); return; }
+    if (!draft.key && !draft.hasKey) { setError(t("Önce API anahtarını girin (kayıtlı sağlayıcıyı düzenliyorsanız anahtar zaten kayıtlıdır).", "Enter an API key first (an existing key is already stored when editing a saved provider).")); return; }
     setLoading(true); setError("");
     try {
       const res = await fetch("/api/ustura/models", {
@@ -286,7 +306,7 @@ function ProvidersSection() {
         body: JSON.stringify({ provider: draft }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Model listesi alınamadı.");
+      if (!res.ok) throw new Error(data?.error || t("Model listesi alınamadı.", "Could not load the model list."));
       const merged = mergeModels(PRESETS[draft.provider].models, data.models || []);
       setModels(merged);
       if (!merged.some((m) => m.id === draft.model) && merged[0]) setDraft((d) => (d ? { ...d, model: merged[0].id } : d));
@@ -297,18 +317,18 @@ function ProvidersSection() {
 
   const save = () => {
     if (!draft) return;
-    if (!draft.name.trim()) { setError("Sağlayıcı adı boş olamaz."); return; }
-    if (!draft.model.trim()) { setError("Listeden model seçin veya model kimliğini elle yazın."); return; }
-    if (!draft.key && !draft.hasKey) { setError("API anahtarı boş olamaz."); return; }
+    if (!draft.name.trim()) { setError(t("Sağlayıcı adı boş olamaz.", "Provider name cannot be empty.")); return; }
+    if (!draft.model.trim()) { setError(t("Listeden model seçin veya model kimliğini elle yazın.", "Choose a model from the list or enter a model ID.")); return; }
+    if (!draft.key && !draft.hasKey) { setError(t("API anahtarı boş olamaz.", "API key cannot be empty.")); return; }
     const base = (draft.baseUrl || "").trim();
     if (draft.provider === "cloudflare") {
       if (!base || base.includes("ACCOUNT_ID") || !/cloudflare\.com/i.test(base)) {
-        setError("Cloudflare Base URL eksik. ACCOUNT_ID yerine Cloudflare hesap kimliğinizi yazın. Örnek: https://api.cloudflare.com/client/v4/accounts/xxxxxxxx/ai/v1");
+        setError(t("Cloudflare Base URL eksik. ACCOUNT_ID yerine Cloudflare hesap kimliğinizi yazın. Örnek: https://api.cloudflare.com/client/v4/accounts/xxxxxxxx/ai/v1", "Cloudflare Base URL is missing. Replace ACCOUNT_ID with your Cloudflare account ID. Example: https://api.cloudflare.com/client/v4/accounts/xxxxxxxx/ai/v1"));
         return;
       }
     }
     if (draft.provider === "custom" && !base) {
-      setError("Özel sağlayıcı için Base URL zorunlu. Cloudflare ise Servis listesinden Cloudflare seçin.");
+      setError(t("Özel sağlayıcı için Base URL zorunlu. Cloudflare ise Servis listesinden Cloudflare seçin.", "A Base URL is required for a custom provider. If this is Cloudflare, choose Cloudflare from the Service list."));
       return;
     }
     saveProvider({ ...draft, name: draft.name.trim(), model: draft.model.trim(), baseUrl: base || undefined });
@@ -317,10 +337,9 @@ function ProvidersSection() {
 
   return (
     <div className="set-sec">
-      <h2>Sağlayıcılar</h2>
+      <h2>{t("Sağlayıcılar", "Providers")}</h2>
       <p className="sec-desc">
-        Sorularınızı yanıtlayacak yapay zekâ servisleri burada tanımlanır. API anahtarları yalnızca
-        <b> ustura.bat</b> ile aynı klasördeki <b>api.txt</b> dosyasına yazılır; tarayıcıya kaydedilmez.
+        {t("Sorularınızı yanıtlayacak yapay zekâ servisleri burada tanımlanır. API anahtarları yalnızca ustura.bat ile aynı klasördeki api.txt dosyasına yazılır; tarayıcıya kaydedilmez.", "Configure the AI services that answer your questions here. API keys are written only to api.txt next to ustura.bat and are never stored in the browser.")}
       </p>
 
       <div className="prov-list">
@@ -329,62 +348,62 @@ function ProvidersSection() {
             <div className="prov-main">
               <div className="prov-title">
                 {p.name}
-                <span className="prov-badge">{SOURCE_BADGE[p.provider]}</span>
-                {p.id === activeProvider && <span className="prov-active">kullanımda</span>}
+                <span className="prov-badge">{p.provider === "custom" ? t("Özel", "Custom") : SOURCE_BADGE[p.provider]}</span>
+                {p.id === activeProvider && <span className="prov-active">{t("kullanımda", "active")}</span>}
               </div>
-              <div className="prov-model">{p.model || "model seçilmemiş"}</div>
+              <div className="prov-model">{p.model || t("model seçilmemiş", "no model selected")}</div>
             </div>
             <div className="prov-actions">
-              {p.id !== activeProvider && <button className="btn ghost sm" onClick={() => setActiveProvider(p.id)}>Kullan</button>}
-              <button className="btn ghost sm" onClick={() => startEdit(p)}>Düzenle</button>
+              {p.id !== activeProvider && <button className="btn ghost sm" onClick={() => setActiveProvider(p.id)}>{t("Kullan", "Use")}</button>}
+              <button className="btn ghost sm" onClick={() => startEdit(p)}>{t("Düzenle", "Edit")}</button>
               {confirmDel === p.id ? (
                 <>
-                  <button className="btn danger sm" onClick={() => { deleteProvider(p.id); setConfirmDel(""); }}>Evet, sil</button>
-                  <button className="btn ghost sm" onClick={() => setConfirmDel("")}>Vazgeç</button>
+                  <button className="btn danger sm" onClick={() => { deleteProvider(p.id); setConfirmDel(""); }}>{t("Evet, sil", "Yes, delete")}</button>
+                  <button className="btn ghost sm" onClick={() => setConfirmDel("")}>{t("Vazgeç", "Cancel")}</button>
                 </>
               ) : (
-                <button className="btn ghost sm danger-t" onClick={() => setConfirmDel(p.id)}>Sil</button>
+                <button className="btn ghost sm danger-t" onClick={() => setConfirmDel(p.id)}>{t("Sil", "Delete")}</button>
               )}
             </div>
           </div>
         ))}
-        {!providers.length && <div className="prov-empty">Henüz sağlayıcı yok. Aşağıdan ilk sağlayıcınızı ekleyin.</div>}
+        {!providers.length && <div className="prov-empty">{t("Henüz sağlayıcı yok. Aşağıdan ilk sağlayıcınızı ekleyin.", "No providers yet. Add your first provider below.")}</div>}
       </div>
 
       {!draft ? (
-        <button className="btn primary wide" onClick={startNew}>+ Yeni sağlayıcı ekle</button>
+        <button className="btn primary wide" onClick={startNew}>+ {t("Yeni sağlayıcı ekle", "Add provider")}</button>
       ) : (
         <div className="prov-form">
           <div className="pf-head">
-            <h3>{providers.some((p) => p.id === draft.id) ? "Sağlayıcıyı düzenle" : "Yeni sağlayıcı"}</h3>
-            <button className="iconbtn" onClick={() => setDraft(null)} title="Vazgeç">✕</button>
+            <h3>{providers.some((p) => p.id === draft.id) ? t("Sağlayıcıyı düzenle", "Edit provider") : t("Yeni sağlayıcı", "New provider")}</h3>
+            <button className="iconbtn" onClick={() => setDraft(null)} title={t("Vazgeç", "Cancel")}>✕</button>
           </div>
 
           <label className="fld">
-            <span className="fld-l">Servis</span>
+            <span className="fld-l">{t("Servis", "Service")}</span>
             <div className="seg">
               {(Object.keys(PRESETS) as ProviderSource[]).map((s) => (
-                <button key={s} className={"seg-b" + (draft.provider === s ? " on" : "")} onClick={() => chooseType(s)}>{PRESETS[s].label}</button>
+                <button key={s} className={"seg-b" + (draft.provider === s ? " on" : "")} onClick={() => chooseType(s)}>{s === "custom" ? t("Özel (OpenAI-uyumlu)", "Custom (OpenAI-compatible)") : PRESETS[s].label}</button>
               ))}
             </div>
-            <span className="fld-h">{PRESETS[draft.provider].keyHint}</span>
+            <span className="fld-h">{language === "en" ? KEY_HINT_EN[draft.provider] : PRESETS[draft.provider].keyHint}</span>
           </label>
 
           <label className="fld">
-            <span className="fld-l">Kayıt adı</span>
-            <input className="inp" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Örn: Ana Gemini hesabım" />
+            <span className="fld-l">{t("Kayıt adı", "Display name")}</span>
+            <input className="inp" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={t("Örn: Ana Gemini hesabım", "Example: My main Gemini account")} />
           </label>
 
           <label className="fld">
-            <span className="fld-l">API anahtarı</span>
+            <span className="fld-l">{t("API anahtarı", "API key")}</span>
             <input className="inp" type="password" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })}
-              placeholder={draft.hasKey ? "Kayıtlı anahtar var — değiştirmeyecekseniz boş bırakın" : "API anahtarını buraya yapıştırın"} />
-            <span className="fld-h">Yalnızca api.txt dosyasına yazılır; arayüzde bir daha gösterilmez.</span>
+              placeholder={draft.hasKey ? t("Kayıtlı anahtar var — değiştirmeyecekseniz boş bırakın", "A key is stored — leave blank to keep it") : t("API anahtarını buraya yapıştırın", "Paste the API key here")} />
+            <span className="fld-h">{t("Yalnızca api.txt dosyasına yazılır; arayüzde bir daha gösterilmez.", "Written only to api.txt and never shown again in the interface.")}</span>
           </label>
 
           <div className="fld">
-            <span className="fld-l">Model</span>
-            <input className="inp" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="Listeden seçin veya kimliği elle yazın" />
+            <span className="fld-l">{t("Model", "Model")}</span>
+            <input className="inp" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder={t("Listeden seçin veya kimliği elle yazın", "Choose from the list or enter an ID")} />
             <div className="model-suggestions">
               {models.slice(0, 24).map((m) => (
                 <button key={m.id} className={"model-choice" + (draft.model === m.id ? " selected" : "")} onClick={() => setDraft({ ...draft, model: m.id })}>
@@ -392,24 +411,24 @@ function ProvidersSection() {
                   <span className="mc-label">{m.label}</span>
                 </button>
               ))}
-              {!models.length && <div className="mc-empty">Bu servis için hazır liste yok; model kimliğini yukarıya yazın veya API'den çekin.</div>}
+              {!models.length && <div className="mc-empty">{t("Bu servis için hazır liste yok; model kimliğini yukarıya yazın veya API'den çekin.", "No preset list is available for this service; enter a model ID above or fetch it from the API.")}</div>}
             </div>
             <button className="btn ghost wide" onClick={fetchModels} disabled={loading}>
-              {loading ? "Modeller alınıyor…" : "API'den güncel model listesini çek"}
+              {loading ? t("Modeller alınıyor…", "Loading models…") : t("API'den güncel model listesini çek", "Fetch current model list from API")}
             </button>
           </div>
 
           {draft.kind === "openai" && (
             <label className="fld">
-              <span className="fld-l">Servis adresi (Base URL)</span>
+              <span className="fld-l">{t("Servis adresi (Base URL)", "Service address (Base URL)")}</span>
               <input className="inp" value={draft.baseUrl || ""} onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })} placeholder="https://.../v1" />
             </label>
           )}
 
           {error && <div className="form-error">{error}</div>}
           <div className="pf-actions">
-            <button className="btn primary" onClick={save}>Kaydet ve kullan</button>
-            <button className="btn ghost" onClick={() => setDraft(null)}>Vazgeç</button>
+            <button className="btn primary" onClick={save}>{t("Kaydet ve kullan", "Save and use")}</button>
+            <button className="btn ghost" onClick={() => setDraft(null)}>{t("Vazgeç", "Cancel")}</button>
           </div>
         </div>
       )}
@@ -418,41 +437,132 @@ function ProvidersSection() {
 }
 
 /* ============================================================
+   Settings — Web search section
+   ============================================================ */
+function WebSection() {
+  const { webEngine, webHasGeminiKey, webSettingsFile, configureWeb } = useStore();
+  const { t } = useUi();
+  const [key, setKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const apply = async (engine: "free" | "gemini", deleteKey = false) => {
+    if (engine === "gemini" && !key.trim() && !webHasGeminiKey) {
+      setError(t("Gemini Google Search için API anahtarı girin.", "Enter an API key for Gemini Google Search."));
+      return;
+    }
+    setSaving(true); setError("");
+    try {
+      await configureWeb(engine, key.trim(), deleteKey);
+      setKey("");
+      setConfirmDelete(false);
+    } catch (e: any) {
+      setError(e?.message || String(e));
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="set-sec">
+      <h2>{t("Web araması", "Web search")}</h2>
+      <p className="sec-desc">
+        {t("Mesaj alanındaki web düğmesi açıkken kullanılacak motoru seçin. Aynı anda yalnızca seçili motor çalışır. Gemini kotası veya bağlantısı başarısız olursa o mesaj için ücretsiz motor yedek olarak devreye girer.", "Choose the engine used when the web button in the composer is on. Only the selected engine runs. If Gemini's quota or connection fails, the free engine is used as a fallback for that message.")}
+      </p>
+
+      <div className="web-engine-grid">
+        <button className={"web-engine-card" + (webEngine === "free" ? " active" : "")} onClick={() => void apply("free")} disabled={saving}>
+          <span className="web-engine-title">{t("Ücretsiz · API anahtarsız", "Free · no API key")}</span>
+          <span>{t("Arama sonucundan en fazla 6 başlık, kısa özet ve kaynak bağlantısı alınır. Sayfaların tamamı indirilmez.", "Reads at most 6 titles, short summaries, and source links. Full pages are never downloaded.")}</span>
+          <b>{webEngine === "free" ? t("Kullanımda", "Active") : t("Bunu kullan", "Use this")}</b>
+        </button>
+        <button className={"web-engine-card" + (webEngine === "gemini" ? " active" : "")} onClick={() => void apply("gemini")} disabled={saving || (!webHasGeminiKey && !key.trim())}>
+          <span className="web-engine-title">Gemini · Google Search</span>
+          <span>{t("Google grounding kullanır. Web anahtarı sohbet sağlayıcılarından ayrıdır ve kota tüketebilir.", "Uses Google grounding. The web key is separate from chat providers and may consume quota.")}</span>
+          <b>{webEngine === "gemini" ? t("Kullanımda", "Active") : t("Bunu kullan", "Use this")}</b>
+        </button>
+      </div>
+
+      <div className="set-card web-key-card">
+        <h3>{t("Gemini web API anahtarı", "Gemini web API key")}</h3>
+        <p>{webHasGeminiKey ? t("Kayıtlı bir web anahtarı var. Aşağıya yenisini yazıp kaydederek değiştirebilirsiniz.", "A web key is stored. Enter and save a new one below to replace it.") : t("Henüz ayrı bir Gemini web anahtarı kaydedilmemiş.", "No separate Gemini web key has been saved yet.")}</p>
+        <label className="fld">
+          <span className="fld-l">{t("API anahtarı", "API key")}</span>
+          <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={webHasGeminiKey ? t("Yeni anahtar (değiştirmeyecekseniz boş bırakın)", "New key (leave blank to keep the current one)") : t("Gemini API anahtarını yapıştırın", "Paste the Gemini API key")} />
+          <span className="fld-h">{t("Yalnızca web-api.txt dosyasına yazılır; arayüzde tekrar gösterilmez.", "Written only to web-api.txt and never shown again in the interface.")}</span>
+        </label>
+        <div className="pf-actions">
+          <button className="btn primary" onClick={() => void apply("gemini")} disabled={saving || (!key.trim() && !webHasGeminiKey)}>
+            {saving ? t("Kaydediliyor…", "Saving…") : webHasGeminiKey ? t("Kaydet ve Gemini'yi kullan", "Save and use Gemini") : t("Anahtarı kaydet ve kullan", "Save key and use")}
+          </button>
+          {webHasGeminiKey && (confirmDelete ? (
+            <>
+              <button className="btn danger" onClick={() => void apply("free", true)} disabled={saving}>{t("Evet, anahtarı sil", "Yes, delete key")}</button>
+              <button className="btn ghost" onClick={() => setConfirmDelete(false)} disabled={saving}>{t("Vazgeç", "Cancel")}</button>
+            </>
+          ) : <button className="btn ghost danger-t" onClick={() => setConfirmDelete(true)}>{t("Anahtarı tamamen sil", "Delete key completely")}</button>)}
+        </div>
+        {error && <div className="form-error">{error}</div>}
+      </div>
+
+      <div className="set-card">
+        <h3>{t("Dosya ve bağlam sınırı", "File and context limits")}</h3>
+        <p className="paths">
+          <span>🔑 {t("Web tercihi ve anahtarı", "Web preference and key")} → <code>{webSettingsFile}</code></span>
+          <span>🛡 {t("Ücretsiz arama: en fazla 6 sonuç, sonuç başına en fazla 700 karakter özet, toplam yaklaşık 10.000 karakterin altında.", "Free search: at most 6 results, up to 700 summary characters each, under roughly 10,000 characters total.")}</span>
+          <span>{t("Hiçbir mod yüzlerce sayfayı veya sayfaların tam metnini sohbet bağlamına eklemez.", "No mode adds hundreds of pages or full page text to the chat context.")}</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
    Settings — General section
    ============================================================ */
 function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
+  const { t } = useUi();
   return (
     <button className={"switch-wrap big" + (on ? " on" : "")} onClick={onClick}>
       <span className="switch"><span className="knob" /></span>
-      <span className="sw-state">{on ? "Açık" : "Kapalı"}</span>
+      <span className="sw-state">{on ? t("Açık", "On") : t("Kapalı", "Off")}</span>
     </button>
   );
 }
 
 function GeneralSection() {
-  const { diffOn, toggleDiff, diffProviderId, setDiffProvider, providers, activeProvider, confidenceOn, setConfidenceOn } = useStore();
+  const { diffOn, toggleDiff, diffProviderId, setDiffProvider, providers, activeProvider, language, setLanguage } = useStore();
+  const { t } = useUi();
   const others = providers.filter((p) => p.id !== activeProvider);
   return (
     <div className="set-sec">
-      <h2>Genel ayarlar</h2>
-      <p className="sec-desc">Yanıtların nasıl üretileceğini ve hangi ek ölçümlerin yapılacağını buradan belirleyin.</p>
+      <h2>{t("Genel ayarlar", "General settings")}</h2>
+      <p className="sec-desc">{t("Arayüz dilini ve yanıtların nasıl karşılaştırılacağını buradan belirleyin.", "Choose the interface language and how responses are compared.")}</p>
+
+      <div className="set-card">
+        <h3>{t("Arayüz dili", "Interface language")}</h3>
+        <p>{t("USTURA'nın menüleri ve yerleşik talimatları için dili seçin. Model, kullanıcı içeriğini çevirmeye zorlanmaz.", "Choose the language for USTURA's menus and built-in instructions. The model is not forced to translate user content.")}</p>
+        <div className="seg language-seg" role="group" aria-label={t("Arayüz dili", "Interface language")}>
+          <button className={"seg-b" + (language === "tr" ? " on" : "")} onClick={() => setLanguage("tr")}>Türkçe</button>
+          <button className={"seg-b" + (language === "en" ? " on" : "")} onClick={() => setLanguage("en")}>English</button>
+        </div>
+      </div>
 
       <div className="set-card">
         <div className="set-card-head">
           <div>
-            <h3>Karşılaştırma (diff)</h3>
-            <p>Sorunuz aynı anda iki sağlayıcıya gönderilir; yanıtlar yan yana gösterilir, satır farkı görülebilir. İki modelin aynı soruya nasıl farklı yaklaştığını izlemek için idealdir.</p>
+            <h3>{t("Karşılaştırma (diff)", "Compare (diff)")}</h3>
+            <p>{t("Sorunuz aynı anda iki sağlayıcıya gönderilir; yanıtlar yan yana gösterilir ve satır farkı görülebilir.", "Your prompt is sent to two providers at once; responses appear side by side and line differences can be shown.")}</p>
           </div>
           <Toggle on={diffOn} onClick={toggleDiff} />
         </div>
         {diffOn && (
           <label className="fld">
-            <span className="fld-l">İkinci sağlayıcı (aktif olana karşı yarışır)</span>
+            <span className="fld-l">{t("İkinci sağlayıcı (aktif olana karşı yarışır)", "Second provider (compared with the active one)")}</span>
             <select className="inp" value={diffProviderId} onChange={(e) => setDiffProvider(e.target.value)}>
-              <option value="">Otomatik — listedeki ilk uygun sağlayıcı</option>
+              <option value="">{t("Otomatik — listedeki ilk uygun sağlayıcı", "Automatic — first available provider")}</option>
               {others.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}
             </select>
-            {!others.length && <span className="fld-h warn-t">Karşılaştırma için ikinci bir sağlayıcı eklemelisiniz (Sağlayıcılar bölümü).</span>}
+            {!others.length && <span className="fld-h warn-t">{t("Karşılaştırma için ikinci bir sağlayıcı eklemelisiniz (Sağlayıcılar bölümü).", "Add a second provider in the Providers section to use comparison.")}</span>}
           </label>
         )}
       </div>
@@ -460,21 +570,12 @@ function GeneralSection() {
       <div className="set-card">
         <div className="set-card-head">
           <div>
-            <h3>Güven skoru</h3>
-            <p>Her yanıtın ardından modele “bu cevaba 0–1 arası ne kadar güveniyorsun?” sorulur ve sonuç mesajın altında gösterilir. Yanıt başına ekstra bir küçük API çağrısı yapar.</p>
-          </div>
-          <Toggle on={confidenceOn} onClick={() => setConfidenceOn(!confidenceOn)} />
-        </div>
-      </div>
-
-      <div className="set-card">
-        <div className="set-card-head">
-          <div>
-            <h3>Verileriniz nerede?</h3>
+            <h3>{t("Verileriniz nerede?", "Where is your data?")}</h3>
             <p className="paths">
-              <span>🔑 API anahtarları → <code>api.txt</code></span>
-              <span>💬 Sohbetler, bellek, ayarlar → <code>sohbet gecmisi\sohbetler.json</code></span>
-              <span>İki dosya da <code>ustura.bat</code> ile aynı klasördedir. Tarayıcı depolaması kullanılmaz; uygulama ayrı bir pencerede çalışır.</span>
+              <span>🔑 {t("API anahtarları", "API keys")} → <code>api.txt</code></span>
+              <span>🌐 {t("Web motoru ve ayrı web anahtarı", "Web engine and separate web key")} → <code>web-api.txt</code></span>
+              <span>💬 {t("Sohbetler, bellek ve ayarlar", "Chats, memory and settings")} → <code>sohbet gecmisi\</code></span>
+              <span>{t("Bu dosyalar ustura.bat ile aynı klasördedir. Tarayıcı depolaması kullanılmaz; uygulama ayrı bir pencerede çalışır.", "These files sit beside ustura.bat. Browser storage is not used; the app runs in a separate window.")}</span>
             </p>
           </div>
         </div>
@@ -488,6 +589,7 @@ function GeneralSection() {
    ============================================================ */
 function PersonasSection() {
   const { personas, savePersona, deletePersona } = useStore();
+  const { t } = useUi();
   const [draft, setDraft] = useState<Persona | null>(null);
   const [confirmDel, setConfirmDel] = useState("");
 
@@ -500,28 +602,27 @@ function PersonasSection() {
 
   return (
     <div className="set-sec">
-      <h2>Personalar</h2>
+      <h2>{t("Personalar", "Personas")}</h2>
       <p className="sec-desc">
-        Persona, modelin sohbet boyunca takınacağı kimlik ve üsluptur. Yazdığınız talimat her mesajda modele
-        görünmez şekilde iletilir. Her sohbet için üst bardaki <b>Persona</b> menüsünden seçilir.
+        {t("Persona, modelin sohbet boyunca takınacağı kimlik ve üsluptur. Seçili talimat her istekte modele iletilir. Her sohbet için üst bardaki Persona menüsünden seçilir.", "A persona defines the model's identity and tone throughout a chat. Its instruction is included with every request. Choose one per chat from the Persona menu in the top bar.")}
       </p>
 
       <div className="prov-list">
         {personas.map((p) => (
           <div key={p.id} className="prov-card">
             <div className="prov-main">
-              <div className="prov-title">{p.name}</div>
-              <div className="prov-model">{p.system}</div>
+              <div className="prov-title">{p.id === "std" ? t("Standart", "Standard") : p.name}</div>
+              <div className="prov-model">{p.id === "std" ? t("Persona talimatı yok; modele yalnızca sohbet gönderilir.", "No persona instruction; only the conversation is sent to the model.") : p.system}</div>
             </div>
             <div className="prov-actions">
-              <button className="btn ghost sm" onClick={() => setDraft({ ...p })}>Düzenle</button>
-              {confirmDel === p.id ? (
+              {p.id !== "std" && <button className="btn ghost sm" onClick={() => setDraft({ ...p })}>{t("Düzenle", "Edit")}</button>}
+              {p.id === "std" ? null : confirmDel === p.id ? (
                 <>
-                  <button className="btn danger sm" onClick={() => { deletePersona(p.id); setConfirmDel(""); }}>Evet, sil</button>
-                  <button className="btn ghost sm" onClick={() => setConfirmDel("")}>Vazgeç</button>
+                  <button className="btn danger sm" onClick={() => { deletePersona(p.id); setConfirmDel(""); }}>{t("Evet, sil", "Yes, delete")}</button>
+                  <button className="btn ghost sm" onClick={() => setConfirmDel("")}>{t("Vazgeç", "Cancel")}</button>
                 </>
               ) : (
-                <button className="btn ghost sm danger-t" disabled={personas.length <= 1} title={personas.length <= 1 ? "En az bir persona kalmalı" : ""} onClick={() => setConfirmDel(p.id)}>Sil</button>
+                <button className="btn ghost sm danger-t" disabled={personas.length <= 1} title={personas.length <= 1 ? t("En az bir persona kalmalı", "At least one persona must remain") : ""} onClick={() => setConfirmDel(p.id)}>{t("Sil", "Delete")}</button>
               )}
             </div>
           </div>
@@ -529,26 +630,26 @@ function PersonasSection() {
       </div>
 
       {!draft ? (
-        <button className="btn primary wide" onClick={() => setDraft({ id: uid(), name: "", system: "" })}>+ Yeni persona</button>
+        <button className="btn primary wide" onClick={() => setDraft({ id: uid(), name: "", system: "" })}>+ {t("Yeni persona", "New persona")}</button>
       ) : (
         <div className="prov-form">
           <div className="pf-head">
-            <h3>{personas.some((p) => p.id === draft.id) ? "Personayı düzenle" : "Yeni persona"}</h3>
-            <button className="iconbtn" onClick={() => setDraft(null)} title="Vazgeç">✕</button>
+            <h3>{personas.some((p) => p.id === draft.id) ? t("Personayı düzenle", "Edit persona") : t("Yeni persona", "New persona")}</h3>
+            <button className="iconbtn" onClick={() => setDraft(null)} title={t("Vazgeç", "Cancel")}>✕</button>
           </div>
           <label className="fld">
-            <span className="fld-l">Adı</span>
-            <input className="inp" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Örn: Hoca, Editör, Kankam…" />
+            <span className="fld-l">{t("Adı", "Name")}</span>
+            <input className="inp" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={t("Örn: Hoca, Editör, Kankam…", "E.g. Tutor, Editor, Friend…")} />
           </label>
           <label className="fld">
-            <span className="fld-l">Talimatı (sistem mesajı)</span>
+            <span className="fld-l">{t("Talimatı (sistem mesajı)", "Instruction (system message)")}</span>
             <textarea className="inp ta" rows={4} value={draft.system} onChange={(e) => setDraft({ ...draft, system: e.target.value })}
-              placeholder="Örn: Bir öğretmen gibi sabırla, basit örneklerle anlat. Terimleri açıkla." />
-            <span className="fld-h">Modele nasıl davranması gerektiğini düz cümlelerle yazın.</span>
+              placeholder={t("Örn: Bir öğretmen gibi sabırla, basit örneklerle anlat. Terimleri açıkla.", "E.g. Explain patiently like a tutor, using simple examples. Define technical terms.")} />
+            <span className="fld-h">{t("Modele nasıl davranması gerektiğini düz cümlelerle yazın.", "Describe how the model should behave in plain sentences.")}</span>
           </label>
           <div className="pf-actions">
-            <button className="btn primary" onClick={save} disabled={!draft.name.trim() || !draft.system.trim()}>Kaydet</button>
-            <button className="btn ghost" onClick={() => setDraft(null)}>Vazgeç</button>
+            <button className="btn primary" onClick={save} disabled={!draft.name.trim() || !draft.system.trim()}>{t("Kaydet", "Save")}</button>
+            <button className="btn ghost" onClick={() => setDraft(null)}>{t("Vazgeç", "Cancel")}</button>
           </div>
         </div>
       )}
@@ -560,23 +661,40 @@ function PersonasSection() {
    Settings — Help section
    ============================================================ */
 function HelpSection() {
-  const items: { t: string; d: string }[] = [
+  const { language, t } = useUi();
+  const itemsTr: { t: string; d: string }[] = [
     { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
     { t: "Persona", d: "Modelin kimliği ve üslubu. Her sohbet kendi personasını taşır; üst bardan değiştirebilirsiniz." },
     { t: "Mod", d: "Yanıtın düşünme kalıbı: Şüpheci kanıt ister, Çelik-adam karşı görüşü en güçlü haliyle kurar, Şeytanın avukatı karşı argüman üretir, İlk prensip kökten türetir, Özet kısa keser. Normal modda ek talimat yoktur." },
     { t: "Karşılaştırma (diff)", d: "Açıkken sorunuz iki sağlayıcıya birden gider. İki yanıt yan yana akar; 'Satır farkını göster' ile farklılıkları renkli görürsünüz." },
     { t: "Bellek", d: "Hakkınızda kalıcı notlar. Sorunuzla ilgili görülen notlar modele hatırlatılır. ◈ Bellek düğmesinden ekleyip silebilirsiniz." },
     { t: "Dondur / çöz", d: "Bir mesajı dondurunca ekranda kalır ama modele gönderilmez; bağlam bütçesinden düşer. Uzun sohbetlerde eski mesajları dondurmak modelin odağını tazeler." },
-    { t: "Güven skoru", d: "Modelin kendi yanıtına verdiği 0–100 arası puan. Düşükse yanıta şüpheyle yaklaşın. Genel ayarlardan kapatılabilir." },
+    { t: "Yanıtı yeniden üret", d: "Son model yanıtı işe yaramadıysa mesajın altındaki 'yeniden üret' düğmesi aynı soruyu tekrar gönderir." },
+    { t: "Kod bloğunu kopyala", d: "Modelin gönderdiği kod bloklarının sağ üstündeki 'kopyala' düğmesi yalnızca o kodu panoya alır." },
     { t: "Bağlam çubuğu", d: "Modele gönderilen metnin tahmini boyutu. Doldukça eski mesajları dondurun." },
-    { t: "Eğitim verisi rozeti", d: "Modeller canlı internete erişmez; yanıtlar eğitim verisinden gelir. Güncel olaylarda yanılma olabilir." },
+    { t: "Web araması", d: "Mesaj alanındaki dünya simgesi açıkken Ayarlar → Web araması bölümünde seçtiğiniz ücretsiz motor veya Gemini Google Search kullanılır. Kapalıyken web araması yapılmaz." },
     { t: "Düşünme süreci", d: "Destekleyen modellerde yanıtın altında adım adım akıl yürütme görünür; tıklayınca açılır." },
     { t: "Seçili metni yeniden yazma", d: "Sohbet alanında bir metni fareyle seçin; çıkan menüden daha teknik, daha kısa veya örnekli yazım isteyin." },
   ];
+  const itemsEn: { t: string; d: string }[] = [
+    { t: "Provider and model", d: "The service that answers your prompts (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras, or custom). The active provider appears in the top bar." },
+    { t: "Persona", d: "The model's identity and tone. Each chat carries its own persona and you can change it from the top bar." },
+    { t: "Mode", d: "An optional reasoning pattern: Skeptic asks for evidence, Steelman strengthens the opposing view, Devil's advocate argues against assumptions, First principles derives from fundamentals, and Summary stays concise. Normal adds no instruction." },
+    { t: "Compare (diff)", d: "When enabled, your prompt goes to two providers. Both responses stream side by side and line differences can be highlighted." },
+    { t: "Memory", d: "Persistent notes about you. Relevant notes are recalled for the model. Add or remove them from the Memory button." },
+    { t: "Freeze / unfreeze", d: "A frozen message stays visible but is excluded from requests, reducing context usage. Freeze older messages to refresh focus in long chats." },
+    { t: "Regenerate response", d: "If the latest model response is not useful, use Regenerate below it to send the same prompt again." },
+    { t: "Copy code block", d: "The Copy control in the upper-right corner of a model code block copies only that code." },
+    { t: "Context bar", d: "An estimate of text sent to the model. Freeze older messages when it fills up." },
+    { t: "Web search", d: "When the globe beside the composer is on, USTURA uses the engine chosen under Settings → Web search. When off, no web search is performed." },
+    { t: "Thinking process", d: "For supported models, reasoning appears below the response and can be expanded." },
+    { t: "Rewrite selected text", d: "Select text in the chat area, then use the pop-up menu to request a more technical, shorter, or example-based rewrite." },
+  ];
+  const items = language === "en" ? itemsEn : itemsTr;
   return (
     <div className="set-sec">
-      <h2>Yardım & Hakkında</h2>
-      <p className="sec-desc">USTURA'nın her özelliği, düz dille:</p>
+      <h2>{t("Yardım & Hakkında", "Help & About")}</h2>
+      <p className="sec-desc">{t("USTURA'nın her özelliği, düz dille:", "USTURA's features in plain language:")}</p>
       <div className="help-list">
         {items.map((it, i) => (
           <div className="help-item" key={i}>
@@ -586,23 +704,21 @@ function HelpSection() {
         ))}
       </div>
       <div className="set-card">
-        <h3>Kısayollar</h3>
+        <h3>{t("Kısayollar", "Shortcuts")}</h3>
         <div className="keys">
-          <span><kbd>Enter</kbd> gönder</span>
-          <span><kbd>Shift</kbd>+<kbd>Enter</kbd> yeni satır</span>
-          <span><kbd>Ctrl</kbd>+<kbd>K</kbd> komut paleti</span>
-          <span><kbd>Esc</kbd> menüleri kapat</span>
+          <span><kbd>Enter</kbd> {t("gönder", "send")}</span>
+          <span><kbd>Shift</kbd>+<kbd>Enter</kbd> {t("yeni satır", "new line")}</span>
+          <span><kbd>Ctrl</kbd>+<kbd>K</kbd> {t("komut paleti", "command palette")}</span>
+          <span><kbd>Esc</kbd> {t("menüleri kapat", "close menus")}</span>
         </div>
       </div>
       <div className="set-card">
-        <h3>Hakkında</h3>
+        <h3>{t("Hakkında", "About")}</h3>
         <p className="about">
-          USTURA, bilgisayarınızda çalışan yerel bir muhakeme stüdyosudur. Verileriniz cihazınızdan çıkmaz:
-          sohbetler <code>sohbet gecmisi\sohbetler.json</code>, anahtarlar <code>api.txt</code> içinde durur.
-          Uygulama normal tarayıcı profilinize karışmadan ayrı bir pencerede açılır.
+          {t("USTURA, bilgisayarınızda çalışan yerel bir muhakeme stüdyosudur. Sohbet ve ayar dosyaları cihazınızda sohbet gecmisi klasöründe, anahtarlar api.txt ve web-api.txt içinde durur. Uygulama normal tarayıcı profilinize karışmadan ayrı bir pencerede açılır.", "USTURA is a local reasoning studio that runs on your computer. Chats and settings remain in the sohbet gecmisi folder; keys remain in api.txt and web-api.txt. The app opens in its own window without touching your normal browser profile.")}
         </p>
         <p className="about about-credit">
-          Geliştirici: <b>mertpivvo</b>
+          {t("Geliştirici", "Developer")}: <b>mertpivvo</b>
           <br />
           GitHub:{" "}
           <a className="about-link" href="https://github.com/metopiw" target="_blank" rel="noreferrer">
@@ -617,14 +733,16 @@ function HelpSection() {
 /* ============================================================
    Settings modal
    ============================================================ */
-const NAV: { id: SettingsSection; label: string; icon: string }[] = [
-  { id: "providers", label: "Sağlayıcılar", icon: "⌁" },
-  { id: "general", label: "Genel", icon: "⚙" },
-  { id: "personas", label: "Personalar", icon: "◉" },
-  { id: "help", label: "Yardım & Hakkında", icon: "?" },
+const NAV: { id: SettingsSection; labelTr: string; labelEn: string; icon: string }[] = [
+  { id: "providers", labelTr: "Sağlayıcılar", labelEn: "Providers", icon: "⌁" },
+  { id: "web", labelTr: "Web araması", labelEn: "Web search", icon: "⌕" },
+  { id: "general", labelTr: "Genel", labelEn: "General", icon: "⚙" },
+  { id: "personas", labelTr: "Personalar", labelEn: "Personas", icon: "◉" },
+  { id: "help", labelTr: "Yardım & Hakkında", labelEn: "Help & About", icon: "?" },
 ];
 
 export function Settings({ section, onClose }: { section: SettingsSection; onClose: () => void }) {
+  const { language, t } = useUi();
   const [sec, setSec] = useState<SettingsSection>(section);
   useEffect(() => setSec(section), [section]);
   useEffect(() => {
@@ -637,20 +755,21 @@ export function Settings({ section, onClose }: { section: SettingsSection; onClo
     <div className="overlay center" onClick={onClose}>
       <div className="settings" onClick={(e) => e.stopPropagation()}>
         <nav className="set-nav">
-          <div className="set-nav-title">Ayarlar</div>
+          <div className="set-nav-title">{t("Ayarlar", "Settings")}</div>
           {NAV.map((n) => (
             <button key={n.id} className={"set-nav-b" + (sec === n.id ? " on" : "")} onClick={() => setSec(n.id)}>
-              <span className="sn-i">{n.icon}</span>{n.label}
+              <span className="sn-i">{n.icon}</span>{language === "en" ? n.labelEn : n.labelTr}
             </button>
           ))}
           <div className="set-nav-foot">
-            <span>USTURA v0.5.1</span>
-            <span>yerel · MIT</span>
+            <span>USTURA v0.6.0</span>
+            <span>{t("yerel", "local")} · MIT</span>
           </div>
         </nav>
         <div className="set-content">
-          <button className="iconbtn set-close" onClick={onClose} title="Kapat (Esc)">✕</button>
+          <button className="iconbtn set-close" onClick={onClose} title={t("Kapat (Esc)", "Close (Esc)")}>✕</button>
           {sec === "providers" && <ProvidersSection />}
+          {sec === "web" && <WebSection />}
           {sec === "general" && <GeneralSection />}
           {sec === "personas" && <PersonasSection />}
           {sec === "help" && <HelpSection />}

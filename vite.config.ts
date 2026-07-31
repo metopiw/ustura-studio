@@ -17,6 +17,7 @@ interface ProviderRecord {
 }
 
 const API_FILE = path.resolve(process.cwd(), "api.txt");
+const WEB_API_FILE = path.resolve(process.cwd(), "web-api.txt");
 const STORE_DIR = path.resolve(process.cwd(), "sohbet gecmisi");
 const CHATS_DIR = path.join(STORE_DIR, "sohbetler");
 const META_FILE = path.join(STORE_DIR, "meta.json");
@@ -26,7 +27,39 @@ const LEGACY_STORE_FILES = [
   path.resolve(process.cwd(), "ustura-data.json"),
 ];
 let apiWriteQueue: Promise<void> = Promise.resolve();
+let webApiWriteQueue: Promise<void> = Promise.resolve();
 let storeWriteQueue: Promise<void> = Promise.resolve();
+
+type WebEngine = "free" | "gemini";
+interface WebApiRecord { version: 1; engine: WebEngine; geminiKey: string; }
+
+async function readWebApiFile(): Promise<WebApiRecord> {
+  try {
+    const raw = JSON.parse(await fs.readFile(WEB_API_FILE, "utf8"));
+    return {
+      version: 1,
+      engine: raw?.engine === "gemini" ? "gemini" : "free",
+      geminiKey: String(raw?.geminiKey || "").trim(),
+    };
+  } catch (err: any) {
+    if (err?.code === "ENOENT" || err instanceof SyntaxError) return { version: 1, engine: "free", geminiKey: "" };
+    throw err;
+  }
+}
+
+async function writeWebApiFile(settings: WebApiRecord) {
+  const clean: WebApiRecord = { version: 1, engine: settings.engine === "gemini" ? "gemini" : "free", geminiKey: String(settings.geminiKey || "").trim() };
+  webApiWriteQueue = webApiWriteQueue.catch(() => undefined).then(async () => {
+    const tmp = WEB_API_FILE + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(clean, null, 2) + "\n", "utf8");
+    await fs.rename(tmp, WEB_API_FILE);
+  });
+  await webApiWriteQueue;
+}
+
+function publicWebSettings(settings: WebApiRecord) {
+  return { engine: settings.engine, hasGeminiKey: Boolean(settings.geminiKey), file: WEB_API_FILE };
+}
 
 const defaults = {
   gemini: { name: "Google Gemini", provider: "gemini", kind: "gemini", model: "gemini-3.5-flash" },
@@ -380,7 +413,7 @@ async function listModels(p: ProviderRecord) {
   })).filter((m: any) => m.id);
 }
 
-async function proxyChat(p: ProviderRecord, context: any[], thinking?: string) {
+async function proxyChat(p: ProviderRecord, context: any[], thinking?: string, web = false) {
   if (!p.key) throw new Error("API anahtarı bulunamadı.");
   if (!p.model) throw new Error("Model seçilmedi.");
 
@@ -406,7 +439,7 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string) {
     return fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents, systemInstruction, generationConfig }),
+      body: JSON.stringify({ contents, systemInstruction, generationConfig, ...(web ? { tools: [{ google_search: {} }] } : {}) }),
     });
   }
 
@@ -423,33 +456,129 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string) {
   });
 }
 
-async function confidenceScore(p: ProviderRecord, question: string, answer: string) {
-  if (!p.key || !p.model) return null;
-  const prompt = `Sadece 0 ile 1 arası tek bir ondalık sayı yaz. Soru ve cevabın doğruluğuna/kanıta-dayanıklılığına güven skorun nedir?\nSoru: ${question}\nCevap: ${answer}`;
+function decodeXml(text: string) {
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+  return String(text || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#(x?[0-9a-f]+);/gi, (match, n) => {
+      const value = parseInt(n[0].toLowerCase() === "x" ? n.slice(1) : n, n[0].toLowerCase() === "x" ? 16 : 10);
+      return Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : match;
+    })
+    .replace(/&([a-z]+);/gi, (m, n) => named[String(n).toLowerCase()] ?? m);
+}
+
+function cleanSearchText(text: string, max: number) {
+  return decodeXml(decodeXml(text)).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+async function researchFree(query: string, language: "tr" | "en" = "tr", forceGeneral = false): Promise<{ text: string; engine: "free" }> {
+  const en = language === "en";
+  const prompt = String(query || "").trim().slice(0, 600);
+  if (!prompt) throw new Error(en ? "The web search query cannot be empty." : "Web araması için soru boş olamaz.");
+  const lowered = prompt.toLocaleLowerCase("tr-TR");
+  const newsIntent = !forceGeneral && ["haber", "güncel", "bugün", "gündem", "son dakika", "latest", "news"].some((word) => lowered.includes(word));
+  const newsTerms = prompt
+    .replace(/bugünün|bugün|güncel|haberlerini|haberleri|haberler|haber|gündeminden|gündemi|gündem|son dakika/gi, " ")
+    .replace(/\b(bana|getir|göster|ara|bul|nelerdir|nedir|latest|news|today|show|find|search)\b/gi, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 350);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   let resp: Response;
-  if (p.kind === "gemini") {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent?key=${encodeURIComponent(p.key)}`;
-    resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      // Düşünen modeller (ör. Gemini 2.5+) bütçeyi düşünmeye harcar; dar limit boş metin döndürür.
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 512, temperature: 0 } }),
-    });
-  } else {
-    resp = await fetch(providerBase(p) + "/chat/completions", {
-      method: "POST",
-      headers: authHeaders(p),
-      body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: prompt }], max_tokens: 512, temperature: 0 }),
-    });
+  try {
+    const url = newsIntent
+      ? en
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent((newsTerms || "world") + " when:7d")}&hl=en-US&gl=US&ceid=US:en`
+        : `https://news.google.com/rss/search?q=${encodeURIComponent((newsTerms || "Türkiye dünya") + " when:7d")}&hl=tr&gl=TR&ceid=TR:tr`
+      : `https://www.bing.com/search?format=rss&setlang=${en ? "en-US" : "tr-TR"}&cc=${en ? "US" : "TR"}&q=${encodeURIComponent(prompt)}`;
+    resp = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "USTURA/0.6 local-search" } });
+  } catch (err) {
+    if (newsIntent) return researchFree(prompt, language, true);
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!resp.ok) return null;
+  if (!resp.ok) {
+    if (newsIntent) return researchFree(prompt, language, true);
+    throw new Error(`${en ? "Free web search failed" : "Ücretsiz web araması başarısız"}: ${resp.status} ${resp.statusText}`);
+  }
+  const xml = (await resp.text()).slice(0, 1_000_000);
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 6).flatMap((match) => {
+    const item = match[1];
+    const title = cleanSearchText(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "", 180);
+    const description = cleanSearchText(item.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || "", 700);
+    const uri = decodeXml(item.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "").trim();
+    const rawDate = cleanSearchText(item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "", 100);
+    const parsedDate = rawDate ? new Date(rawDate) : null;
+    const published = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.toLocaleString(en ? "en-US" : "tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "medium", timeStyle: "short" }) : "";
+    if (!title || !/^https?:\/\//i.test(uri)) return [];
+    try {
+      const parsed = new URL(uri);
+      return [{ title: title.replace(/[\[\]]/g, ""), description, uri: parsed.toString().slice(0, 500), hostname: parsed.hostname, published }];
+    } catch { return []; }
+  });
+  if (!items.length) {
+    if (newsIntent) return researchFree(prompt, language, true);
+    throw new Error(en ? "Free web search returned no results." : "Ücretsiz web araması sonuç döndürmedi.");
+  }
+  const date = new Date().toLocaleDateString(en ? "en-US" : "tr-TR", { timeZone: "Europe/Istanbul" });
+  const text = [
+    en
+      ? `Keyless web search · ${date}. These are bounded titles and summaries from search results; do not invent details absent from the sources.`
+      : `Anahtarsız web araması · ${date}. Bunlar arama sonucundaki sınırlı başlık ve özetlerdir; kaynakta yazmayan ayrıntıyı uydurma.`,
+    ...items.map((item, i) => en
+      ? `${i + 1}. ${item.title}${item.published ? `\nPublished: ${item.published}` : ""}\nSummary: ${item.description || "No summary."}\nSource domain: ${item.hostname}`
+      : `${i + 1}. ${item.title}${item.published ? `\nYayın: ${item.published}` : ""}\nÖzet: ${item.description || "Özet yok."}\nKaynak alan adı: ${item.hostname}`),
+  ].join("\n\n");
+  return { text: text + `\n\n### ${en ? "Web sources" : "Web kaynakları"}\n` + items.map((item, i) => `${i + 1}. [${item.title}](${item.uri})`).join("\n"), engine: "free" as const };
+}
+
+async function researchGemini(query: string, key: string, language: "tr" | "en" = "tr") {
+  const en = language === "en";
+  const prompt = String(query || "").trim().slice(0, 4000);
+  if (!prompt) throw new Error(en ? "The web search query cannot be empty." : "Web araması için soru boş olamaz.");
+  const model = "gemini-2.5-flash-lite";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: en
+        ? `Today is ${new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" })}. Search the web for the following user question and prepare a concise, factual English research note that another AI model can use in its answer. State dates explicitly. Question:\n\n${prompt}`
+        : `Bugün ${new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" })}. Şu kullanıcı sorusu için web'de arama yap ve başka bir yapay zekâ modelinin yanıtında kullanabileceği kısa, olgusal, Türkçe bir araştırma notu hazırla. Tarihleri açık yaz. Soru:\n\n${prompt}` }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+    }),
+  });
+  if (!resp.ok) throw new Error((en ? "Gemini web search failed: " : "Gemini web araması başarısız: ") + await upstreamError(resp));
   const data: any = await resp.json();
-  const text = p.kind === "gemini"
-    ? data?.candidates?.[0]?.content?.parts?.map((x: any) => x.text || "").join("")
-    : data?.choices?.[0]?.message?.content;
-  const m = String(text || "").match(/(?:0?\.\d+|[01](?:\.\d+)?)/);
-  const n = m ? parseFloat(m[0]) : NaN;
-  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : null;
+  const candidate = data?.candidates?.[0];
+  const answer = (candidate?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || "").join("").trim().slice(0, 5_500);
+  if (!answer) throw new Error(en ? "Gemini web search returned no results." : "Gemini web araması boş döndü.");
+  const seen = new Set<string>();
+  const sources = (candidate?.groundingMetadata?.groundingChunks || []).flatMap((x: any) => {
+    const uri = String(x?.web?.uri || "");
+    if (!/^https?:\/\//i.test(uri) || seen.has(uri)) return [];
+    try {
+      const parsed = new URL(uri);
+      seen.add(uri);
+      return [{ uri: parsed.toString().slice(0, 500), title: String(x?.web?.title || parsed.hostname).replace(/[\[\]]/g, "").slice(0, 160) }];
+    } catch { return []; }
+  }).slice(0, 6);
+  const sourceText = sources.length ? `\n\n### ${en ? "Web sources" : "Web kaynakları"}\n` + sources.map((s: any, i: number) => `${i + 1}. [${s.title}](${s.uri})`).join("\n") : "";
+  return { text: answer + sourceText, engine: "gemini" as const };
+}
+
+async function researchWeb(query: string, language: "tr" | "en" = "tr") {
+  const settings = await readWebApiFile();
+  if (settings.engine === "gemini" && settings.geminiKey) {
+    try {
+      return await researchGemini(query, settings.geminiKey, language);
+    } catch (err: any) {
+      const fallback = await researchFree(query, language);
+      return { ...fallback, fallback: true, warning: err?.message || String(err) };
+    }
+  }
+  return researchFree(query, language);
 }
 
 // Görsel köprüsü: resmi Gemini'ye gösterir, ayrıntılı metin açıklaması döner.
@@ -511,16 +640,28 @@ function localApiPlugin(): Plugin {
           return json(res, 200, { ok: true, providers: providers.map((p) => ({ ...p, key: "", hasKey: Boolean(p.key) })) });
         }
 
+        if (req.method === "GET" && url.pathname === "/api/ustura/web-settings") {
+          return json(res, 200, publicWebSettings(await readWebApiFile()));
+        }
+
+        if (req.method === "PUT" && url.pathname === "/api/ustura/web-settings") {
+          const input = await bodyJson(req);
+          const previous = await readWebApiFile();
+          const deleteKey = input.deleteKey === true;
+          const suppliedKey = typeof input.geminiKey === "string" ? input.geminiKey.trim() : "";
+          const geminiKey = deleteKey ? "" : suppliedKey || previous.geminiKey;
+          const requestedEngine: WebEngine = input.engine === "gemini" ? "gemini" : "free";
+          const engine: WebEngine = deleteKey ? "free" : requestedEngine;
+          if (engine === "gemini" && !geminiKey) return json(res, 400, { error: "Gemini web modu için API anahtarı gerekli." });
+          const settings: WebApiRecord = { version: 1, engine, geminiKey };
+          await writeWebApiFile(settings);
+          return json(res, 200, { ok: true, ...publicWebSettings(settings) });
+        }
+
         if (req.method === "POST" && url.pathname === "/api/ustura/models") {
           const input = await bodyJson(req);
           const provider = await resolveProvider(input.provider);
           return json(res, 200, { models: await listModels(provider) });
-        }
-
-        if (req.method === "POST" && url.pathname === "/api/ustura/confidence") {
-          const input = await bodyJson(req);
-          const provider = await resolveProvider(input.provider);
-          return json(res, 200, { score: await confidenceScore(provider, String(input.question || ""), String(input.answer || "")) });
         }
 
         if (req.method === "POST" && url.pathname === "/api/ustura/vision") {
@@ -529,15 +670,22 @@ function localApiPlugin(): Plugin {
           return json(res, 200, { text });
         }
 
+        if (req.method === "POST" && url.pathname === "/api/ustura/web") {
+          const input = await bodyJson(req);
+          const language = input.language === "en" ? "en" : "tr";
+          return json(res, 200, await researchWeb(String(input.query || ""), language));
+        }
+
         if (req.method === "POST" && url.pathname === "/api/ustura/chat") {
           const input = await bodyJson(req);
           const provider = await resolveProvider(input.provider);
           const context = Array.isArray(input.context) ? input.context : [];
           const thinking = typeof input.thinking === "string" ? input.thinking : "";
-          let upstream = await proxyChat(provider, context, thinking);
+          const web = input.web === true;
+          let upstream = await proxyChat(provider, context, thinking, web);
           if ((!upstream.ok || !upstream.body) && thinking) {
             // Model düşünme parametresini reddetti → parametresiz tekrar dene (bug koruması).
-            upstream = await proxyChat(provider, context);
+            upstream = await proxyChat(provider, context, undefined, web);
           }
           if (!upstream.ok || !upstream.body) {
             const detail = await upstreamError(upstream);
