@@ -672,7 +672,7 @@ function HelpSection() {
     { t: "Yanıtı yeniden üret", d: "Son model yanıtı işe yaramadıysa mesajın altındaki 'yeniden üret' düğmesi aynı soruyu tekrar gönderir." },
     { t: "Kod bloğunu kopyala", d: "Modelin gönderdiği kod bloklarının sağ üstündeki 'kopyala' düğmesi yalnızca o kodu panoya alır." },
     { t: "Bağlam çubuğu", d: "Modele gönderilen metnin tahmini boyutu. Doldukça eski mesajları dondurun." },
-    { t: "Web araması", d: "Mesaj alanındaki dünya simgesi açıkken Ayarlar → Web araması bölümünde seçtiğiniz ücretsiz motor veya Gemini Google Search kullanılır. Kapalıyken web araması yapılmaz." },
+    { t: "Web araması", d: "Dünya simgesi açıkken USTURA mesajın web gerektirip gerektirmediğini ve gerçek konu sorgusunu belirler. Takip mesajları aynı araştırmayı kullanabilir; kod yazma veya selamlaşma gibi yerel görevler aramayı atlar. Kapalıyken hiçbir web isteği yapılmaz." },
     { t: "Düşünme süreci", d: "Destekleyen modellerde yanıtın altında adım adım akıl yürütme görünür; tıklayınca açılır." },
     { t: "Seçili metni yeniden yazma", d: "Sohbet alanında bir metni fareyle seçin; çıkan menüden daha teknik, daha kısa veya örnekli yazım isteyin." },
   ];
@@ -686,7 +686,7 @@ function HelpSection() {
     { t: "Regenerate response", d: "If the latest model response is not useful, use Regenerate below it to send the same prompt again." },
     { t: "Copy code block", d: "The Copy control in the upper-right corner of a model code block copies only that code." },
     { t: "Context bar", d: "An estimate of text sent to the model. Freeze older messages when it fills up." },
-    { t: "Web search", d: "When the globe beside the composer is on, USTURA uses the engine chosen under Settings → Web search. When off, no web search is performed." },
+    { t: "Web search", d: "When the globe is on, USTURA decides whether the message needs the web and resolves the actual topic query. Follow-ups can reuse the same research; local tasks such as coding or greetings skip search. When off, no web request is made." },
     { t: "Thinking process", d: "For supported models, reasoning appears below the response and can be expanded." },
     { t: "Rewrite selected text", d: "Select text in the chat area, then use the pop-up menu to request a more technical, shorter, or example-based rewrite." },
   ];
@@ -762,7 +762,7 @@ export function Settings({ section, onClose }: { section: SettingsSection; onClo
             </button>
           ))}
           <div className="set-nav-foot">
-            <span>USTURA v0.6.0</span>
+            <span>USTURA v0.6.1</span>
             <span>{t("yerel", "local")} · MIT</span>
           </div>
         </nav>

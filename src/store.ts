@@ -355,16 +355,31 @@ export const useStore = create<State>((set, get) => ({
     const second = st.diffOn ? (others.find((p) => p.id === st.diffProviderId) || others[0] || null) : null;
     if (st.diffOn && !second) get().toast(ui(st.language, "Karşılaştırma açık ama ikinci sağlayıcı yok; tek yanıt üretiliyor.", "Compare is on but no second provider is available; generating one answer."));
 
-    // Every provider receives the same bounded research context. This keeps the
-    // selected web engine explicit and prevents duplicate searches in diff mode.
+    // Web is a conversation-aware capability, not a blind pre-request hook.
+    // Vague follow-ups reuse the last bounded research note; ordinary local
+    // tasks can skip search even while the web toggle remains enabled.
     let webContext = "";
     const needsWebBridge = st.webOn;
     if (needsWebBridge) {
       set({ streaming: true });
-      get().toast(ui(st.language, "Web aranıyor…", "Searching the web…"));
+      get().toast(ui(st.language, "Web ihtiyacı değerlendiriliyor…", "Checking whether web research is needed…"));
       try {
-        const research = await researchWeb(content || userMsg.imageDesc || ui(st.language, "Görseldeki konu hakkında güncel bilgi bul.", "Find current information about the subject in the image."), st.language);
+        const cachedMsg = [...conv.msgs].reverse().find((m) => m.role === "user" && !m.frozen && m.webContext);
+        const history = conv.msgs.filter((m) => m.role === "user" && !m.frozen).slice(-6).map((m) => m.text);
+        const research = await researchWeb(
+          content || userMsg.imageDesc || ui(st.language, "Görseldeki konu hakkında güncel bilgi bul.", "Find current information about the subject in the image."),
+          st.language,
+          history,
+          cachedMsg?.webContext ? { query: cachedMsg.webQuery || cachedMsg.text, text: cachedMsg.webContext } : undefined,
+        );
         webContext = research.text;
+        if (research.action !== "skip") {
+          userMsg.webQuery = research.query;
+          userMsg.webContext = research.text;
+          get().patchMsg(conv.id, userMsg.id, { webQuery: research.query, webContext: research.text });
+        }
+        if (research.action === "reuse") get().toast(ui(st.language, "Aynı konu için önceki web araştırması kullanılıyor.", "Reusing the previous web research for this topic."));
+        else if (research.action === "search") get().toast(ui(st.language, "Web arandı: ", "Web searched: ") + research.query);
         if (research.fallback) get().toast(ui(st.language, "Gemini web araması kullanılamadı; ücretsiz aramaya geçildi.", "Gemini web search was unavailable; switched to free search."));
       } catch (e: any) {
         set({ streaming: false });

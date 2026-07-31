@@ -471,6 +471,63 @@ function cleanSearchText(text: string, max: number) {
   return decodeXml(decodeXml(text)).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+type WebTurnPlan = { action: "search" | "reuse" | "skip"; query: string; text?: string };
+
+function normalizeWebQuery(input: string, language: "tr" | "en") {
+  let query = String(input || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  query = query
+    .replace(/\b(güncel|guncel)?\s*(?:web(?:de)?|internet(?:te)?)\s+(?:arama(?:sı|si)?\s+)?(?:yap|ara|araştır|arastir)\b/gi, " ")
+    .replace(/\b(?:search|look\s+up|research)\s+(?:the\s+)?(?:web|internet)\b/gi, " ")
+    .replace(/\bhaberlerini\b/gi, "haberleri")
+    .replace(/\b(bana|lütfen|lutfen|hadi|şimdi|simdi|güncel|guncel|web|internet|arama(?:sı|si)?|getir|göster|goster|bul|araştır|arastir|ara|söyle|soyle|yap|bak|olm|lan|please|show|find|tell|me|search|research|look\s+up|latest|current)\b/gi, " ")
+    .replace(/[!?.,;:]+$/g, " ")
+    .replace(/\s+/g, " ").trim();
+  if (/\bai\b/i.test(query) && !/(yapay\s+zek[aâ]|artificial\s+intelligence)/i.test(query)) {
+    query = query.replace(/\bai\b/i, language === "en" ? "artificial intelligence AI" : "yapay zeka AI");
+  }
+  return query.slice(0, 350);
+}
+
+function planWebTurn(
+  input: string,
+  history: string[],
+  cached: { query?: string; text?: string } | undefined,
+  language: "tr" | "en",
+): WebTurnPlan {
+  const message = String(input || "").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!message) return { action: "skip", query: "" };
+
+  const explicitSearch = /\b(web|internet|güncel|guncel|bugün|bugun|son\s+dakika|haber(?:ler|leri|lerini)?|ara(?:ma|ştır|stir)?|latest|current|today|news|search|research|look\s+up)\b/i.test(message);
+  const followUp = /\b(dedi(?:ğ|g)im\w*|dedi(?:ğ|g)in\w*|tekrar|yeniden|devam|aynı|ayni|önceki|onceki|bunlar?|bunun|şunlar?|peki|detay|ayrıntı|ayrinti|neler|ne\s+olmuş|ne\s+oldu|neden\s+yazm\w*|link|kaynak|özetle|ozetle|açıkla|acikla|try\s+again|continue|same|previous|these|those|details?|sources?|links?|summarize|explain)\b/i.test(message);
+  const cachedText = String(cached?.text || "").trim().slice(0, 10_000);
+  const cachedQuery = String(cached?.query || "").trim().slice(0, 350);
+
+  // A vague continuation is not a new search query. Reuse the bounded note
+  // already gathered for the topic instead of searching phrases such as
+  // "try again", "do what I said", or "give more detail".
+  if (cachedText && followUp && !explicitSearch) {
+    return { action: "reuse", query: cachedQuery || normalizeWebQuery(history[history.length - 1] || message, language), text: cachedText };
+  }
+
+  const smallTalk = /^(merhaba|selam|sa|hey|hello|hi|teşekkür(?:ler)?|tesekkur(?:ler)?|sağ\s*ol|sag\s*ol|thanks|thank\s+you)[!. ]*$/i.test(message);
+  const localTask = /\b(kod\s+yaz|çevir|cevir|imla|düzelt|duzelt|yeniden\s+yaz|şiir|siir|hikaye|hesapla|translate|rewrite|fix\s+the\s+text|write\s+(?:a\s+)?(?:code|poem|story)|calculate)\b/i.test(message);
+  if (!explicitSearch && (smallTalk || localTask)) return { action: "skip", query: "" };
+
+  let query = normalizeWebQuery(message, language);
+  if (query.split(/\s+/).filter(Boolean).length < 2) {
+    const prior = [...history].reverse().map((item) => normalizeWebQuery(item, language)).find((item) => item.split(/\s+/).filter(Boolean).length >= 2);
+    if (prior) query = prior;
+    else if (cachedText) return { action: "reuse", query: cachedQuery, text: cachedText };
+  }
+  return query ? { action: "search", query } : { action: "skip", query: "" };
+}
+
+function relevanceTerms(query: string) {
+  const stop = new Set(["güncel", "guncel", "bugün", "bugun", "haber", "haberler", "haberleri", "latest", "current", "today", "news", "the", "and", "için", "icin", "nedir", "nelerdir"]);
+  return [...new Set(query.toLocaleLowerCase("tr-TR").match(/[\p{L}\p{N}]+/gu) || [])]
+    .filter((term) => (term.length >= 3 || term === "ai") && !stop.has(term));
+}
+
 async function researchFree(query: string, language: "tr" | "en" = "tr", forceGeneral = false): Promise<{ text: string; engine: "free" }> {
   const en = language === "en";
   const prompt = String(query || "").trim().slice(0, 600);
@@ -481,14 +538,18 @@ async function researchFree(query: string, language: "tr" | "en" = "tr", forceGe
     .replace(/bugünün|bugün|güncel|haberlerini|haberleri|haberler|haber|gündeminden|gündemi|gündem|son dakika/gi, " ")
     .replace(/\b(bana|getir|göster|ara|bul|nelerdir|nedir|latest|news|today|show|find|search)\b/gi, " ")
     .replace(/\s+/g, " ").trim().slice(0, 350);
+  const aiNewsIntent = /\bai\b|yapay\s+zek[aâ]|artificial\s+intelligence/i.test(prompt);
+  const resolvedNewsTerms = aiNewsIntent
+    ? (en ? '("artificial intelligence" OR AI)' : '("yapay zeka" OR "artificial intelligence" OR AI)')
+    : newsTerms;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
   let resp: Response;
   try {
     const url = newsIntent
       ? en
-        ? `https://news.google.com/rss/search?q=${encodeURIComponent((newsTerms || "world") + " when:7d")}&hl=en-US&gl=US&ceid=US:en`
-        : `https://news.google.com/rss/search?q=${encodeURIComponent((newsTerms || "Türkiye dünya") + " when:7d")}&hl=tr&gl=TR&ceid=TR:tr`
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent((resolvedNewsTerms || "world") + " when:7d")}&hl=en-US&gl=US&ceid=US:en`
+        : `https://news.google.com/rss/search?q=${encodeURIComponent((resolvedNewsTerms || "Türkiye dünya") + " when:7d")}&hl=tr&gl=TR&ceid=TR:tr`
       : `https://www.bing.com/search?format=rss&setlang=${en ? "en-US" : "tr-TR"}&cc=${en ? "US" : "TR"}&q=${encodeURIComponent(prompt)}`;
     resp = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "USTURA/0.6 local-search" } });
   } catch (err) {
@@ -502,7 +563,8 @@ async function researchFree(query: string, language: "tr" | "en" = "tr", forceGe
     throw new Error(`${en ? "Free web search failed" : "Ücretsiz web araması başarısız"}: ${resp.status} ${resp.statusText}`);
   }
   const xml = (await resp.text()).slice(0, 1_000_000);
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 6).flatMap((match) => {
+  const terms = relevanceTerms(prompt);
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 24).flatMap((match) => {
     const item = match[1];
     const title = cleanSearchText(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "", 180);
     const description = cleanSearchText(item.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || "", 700);
@@ -513,9 +575,12 @@ async function researchFree(query: string, language: "tr" | "en" = "tr", forceGe
     if (!title || !/^https?:\/\//i.test(uri)) return [];
     try {
       const parsed = new URL(uri);
-      return [{ title: title.replace(/[\[\]]/g, ""), description, uri: parsed.toString().slice(0, 500), hostname: parsed.hostname, published }];
+      const searchable = `${title} ${description}`.toLocaleLowerCase("tr-TR");
+      const relevance = terms.reduce((score, term) => score + (searchable.includes(term) ? 1 : 0), 0);
+      if (terms.length && relevance === 0) return [];
+      return [{ title: title.replace(/[\[\]]/g, ""), description, uri: parsed.toString().slice(0, 500), hostname: parsed.hostname, published, relevance }];
     } catch { return []; }
-  });
+  }).sort((a, b) => b.relevance - a.relevance).slice(0, 6);
   if (!items.length) {
     if (newsIntent) return researchFree(prompt, language, true);
     throw new Error(en ? "Free web search returned no results." : "Ücretsiz web araması sonuç döndürmedi.");
@@ -673,7 +738,20 @@ function localApiPlugin(): Plugin {
         if (req.method === "POST" && url.pathname === "/api/ustura/web") {
           const input = await bodyJson(req);
           const language = input.language === "en" ? "en" : "tr";
-          return json(res, 200, await researchWeb(String(input.query || ""), language));
+          const history = Array.isArray(input.history) ? input.history.map((item: any) => String(item || "").slice(0, 500)).slice(-6) : [];
+          const cached = input.cached && typeof input.cached === "object"
+            ? { query: String(input.cached.query || "").slice(0, 350), text: String(input.cached.text || "").slice(0, 10_000) }
+            : undefined;
+          const plan = planWebTurn(String(input.query || ""), history, cached, language);
+          if (plan.action === "reuse") {
+            const settings = await readWebApiFile();
+            return json(res, 200, { action: "reuse", query: plan.query, text: plan.text || "", engine: settings.engine });
+          }
+          if (plan.action === "skip") {
+            const settings = await readWebApiFile();
+            return json(res, 200, { action: "skip", query: "", text: "", engine: settings.engine });
+          }
+          return json(res, 200, { action: "search", query: plan.query, ...await researchWeb(plan.query, language) });
         }
 
         if (req.method === "POST" && url.pathname === "/api/ustura/chat") {
