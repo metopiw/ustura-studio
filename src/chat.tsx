@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "./store";
-import { estTokens, fmtDur, MODES, MODE_NORMAL_DESC, THINKING, type Msg, type ReasonNode, type ProviderCfg, type ProviderSource } from "./lib";
+import { estTokens, fmtDur, MODES, MODE_NORMAL_DESC, MODE_NORMAL_DESC_EN, THINKING, modeDesc, modeLabel, thinkingDesc, thinkingLabel, type Msg, type ReasonNode, type ProviderCfg, type ProviderSource } from "./lib";
+import { ui, locale } from "./i18n";
 import { Markdown } from "./markdown";
 import { DiffView, PRESETS, type SettingsSection } from "./panels";
+
+function useUi() {
+  const language = useStore((s) => s.language);
+  return { language, t: (tr: string, en: string) => ui(language, tr, en) };
+}
 
 /* ---------------- Brand logos (gerçek PNG asset) ---------------- */
 const BRAND_LOGO: Partial<Record<ProviderSource, string>> = {
@@ -61,12 +67,13 @@ function guessSource(name?: string, model?: string, providers?: ProviderCfg[]): 
 
 function ProviderAvatar({ name, model, user }: { name?: string; model?: string; user?: boolean }) {
   const providers = useStore((s) => s.providers);
+  const { t } = useUi();
   if (user) {
-    return <span className="avatar user" title="Sen"><BrandLogo kind="user" size={14} /></span>;
+    return <span className="avatar user" title={t("Sen", "You")}><BrandLogo kind="user" size={14} /></span>;
   }
   const kind = guessSource(name, model, providers);
   return (
-    <span className={"avatar ai logo-" + kind} title={name || "Model"}>
+    <span className={"avatar ai logo-" + kind} title={name || t("Model", "Model")}>
       <BrandLogo kind={kind} size={18} />
     </span>
   );
@@ -97,6 +104,7 @@ function Drop({ label, tip, children, wide, active }: {
 /* ---------------- Sidebar ---------------- */
 export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => void }) {
   const { convs, active, setActive, newConv, deleteConv, renameConv } = useStore();
+  const { t, language } = useUi();
   const [editing, setEditing] = useState("");
   const [draft, setDraft] = useState("");
 
@@ -109,11 +117,11 @@ export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => vo
       </div>
 
       <button className="newbtn" onClick={newConv}>
-        <span className="plus">+</span> Yeni sohbet
+        <span className="plus">+</span> {t("Yeni sohbet", "New chat")}
       </button>
 
       <div className="side-sec">
-        <div className="sec-label">Sohbetler</div>
+        <div className="sec-label">{t("Sohbetler", "Chats")}</div>
         <div className="conv-list">
           {convs.map((c) => (
             <div key={c.id} className={"row" + (c.id === active ? " active" : "")} onClick={() => setActive(c.id)}>
@@ -135,9 +143,9 @@ export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => vo
                   <span className="row-ico" aria-hidden>💬</span>
                   <span className="ttl">{c.title}</span>
                   <span className="row-actions" onClick={(e) => e.stopPropagation()}>
-                    <button title="Yeniden adlandır" onClick={() => { setEditing(c.id); setDraft(c.title); }}>✎</button>
-                    <button title="Sohbeti sil" className="danger"
-                      onClick={() => { if (confirm(`"${c.title}" silinsin mi? Bu işlem geri alınamaz.`)) deleteConv(c.id); }}>🗑</button>
+                    <button title={t("Yeniden adlandır", "Rename")} onClick={() => { setEditing(c.id); setDraft(c.title); }}>✎</button>
+                    <button title={t("Sohbeti sil", "Delete chat")} className="danger"
+                      onClick={() => { if (confirm(language === "en" ? `Delete "${c.title}"? This cannot be undone.` : `"${c.title}" silinsin mi? Bu işlem geri alınamaz.`)) deleteConv(c.id); }}>🗑</button>
                   </span>
                 </>
               )}
@@ -154,7 +162,7 @@ export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => vo
               <path d="M9 9h6.5M9 12.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
             </svg>
           </span>
-          Bellek
+          {t("Bellek", "Memory")}
         </button>
         <button className="foot-btn" onClick={() => onSettings("providers")}>
           <span className="fi" aria-hidden>
@@ -163,9 +171,9 @@ export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => vo
               <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
             </svg>
           </span>
-          Ayarlar
+          {t("Ayarlar", "Settings")}
         </button>
-        <button className="foot-btn mono" onClick={() => useStore.getState().togglePalette()} title="Komut paleti">
+        <button className="foot-btn mono" onClick={() => useStore.getState().togglePalette()} title={t("Komut paleti", "Command palette")}>
           ⌘K
         </button>
       </div>
@@ -176,14 +184,17 @@ export function Sidebar({ onSettings }: { onSettings: (s: SettingsSection) => vo
 /* ---------------- Quick model switch (topbar) ---------------- */
 function ModelSwitch({ onSettings }: { onSettings: (s: SettingsSection) => void }) {
   const { providers, activeProvider, switchModel } = useStore();
+  const { t, language } = useUi();
   const provider = providers.find((p) => p.id === activeProvider);
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<Record<string, { id: string; label: string }[]>>({});
   const [loading, setLoading] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setSearchOpen(false); setQuery(""); return; }
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", h);
@@ -213,37 +224,68 @@ function ModelSwitch({ onSettings }: { onSettings: (s: SettingsSection) => void 
         body: JSON.stringify({ provider: p }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Model listesi alınamadı.");
+      if (!res.ok) throw new Error(data?.error || t("Model listesi alınamadı.", "Could not load the model list."));
       setFetched((f) => ({ ...f, [p.id]: (data.models || []).map((m: any) => ({ id: String(m.id), label: String(m.name || m.id) })) }));
     } catch (e: any) {
-      useStore.getState().toast("Model listesi alınamadı: " + (e?.message || e));
+      useStore.getState().toast(t("Model listesi alınamadı: ", "Could not load the model list: ") + (e?.message || e));
     } finally { setLoading(""); }
   };
+
+  const needle = query.trim().toLowerCase();
+  const modelGroups = usable.map((p) => {
+    const providerMatches = p.name.toLowerCase().includes(needle);
+    const models = modelsFor(p).filter((m) => !needle || providerMatches || `${m.id} ${m.label}`.toLowerCase().includes(needle));
+    return { provider: p, models };
+  }).filter((g) => g.models.length > 0);
 
   return (
     <div className="drop" ref={ref}>
       <button
         className={"provider-chip" + (!provider ? " warn" : "")}
         onClick={() => setOpen((o) => !o)}
-        title={provider ? "Model değiştir — tıkla, listeden seç" : "Henüz sağlayıcı yok — tıkla ve ekle"}
+        title={provider ? t("Model değiştir — tıkla, listeden seç", "Change model — click and choose from the list") : t("Henüz sağlayıcı yok — tıkla ve ekle", "No provider yet — click to add one")}
       >
         {provider ? (
           <span className="pc-logo"><BrandLogo kind={provider.provider} size={16} /></span>
         ) : (
           <span className={"dot off"} />
         )}
-        <span className="pc-name">{provider ? provider.name : "Sağlayıcı ekle"}</span>
+        <span className="pc-name">{provider ? provider.name : t("Sağlayıcı ekle", "Add provider")}</span>
         {provider?.model && <span className="pc-model">{provider.model}</span>}
         <span className="caret">▾</span>
       </button>
       {open && (
         <div className="menu wide model-menu">
+          <div className={"ms-search" + (searchOpen ? " open" : "")}>
+            {searchOpen && (
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("Model veya sağlayıcı ara…", "Search models or providers…")}
+                aria-label={t("Model veya sağlayıcı ara", "Search models or providers")}
+              />
+            )}
+            <button
+              className="ms-search-toggle"
+              onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQuery(""); }}
+              title={searchOpen ? t("Aramayı kapat", "Close search") : t("Model ara", "Search models")}
+              aria-label={searchOpen ? t("Aramayı kapat", "Close search") : t("Model ara", "Search models")}
+            >
+              {searchOpen ? "✕" : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="m15.5 15.5 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              )}
+            </button>
+          </div>
           {usable.length === 0 && (
             <button className="mi link" onClick={() => { setOpen(false); onSettings("providers"); }}>
-              ⚠ Sağlayıcı yok — API anahtarı eklemek için tıkla →
+              ⚠ {t("Sağlayıcı yok — API anahtarı eklemek için tıkla", "No provider — click to add an API key")} →
             </button>
           )}
-          {usable.map((p) => (
+          {modelGroups.map(({ provider: p, models }) => (
             <div key={p.id} className="ms-group">
               <div className="ms-head">
                 <span className={"dot" + (p.id === activeProvider ? "" : " off")} />
@@ -252,23 +294,32 @@ function ModelSwitch({ onSettings }: { onSettings: (s: SettingsSection) => void 
                   className="ms-load"
                   disabled={loading === p.id}
                   onClick={() => void loadModels(p)}
-                  title="Bu sağlayıcının güncel model listesini API'den çek"
-                >{loading === p.id ? "yükleniyor…" : "↻ tüm liste"}</button>
+                  title={t("Bu sağlayıcının güncel model listesini API'den çek", "Fetch this provider's current model list from its API")}
+                >{loading === p.id ? t("yükleniyor…", "loading…") : t("↻ tüm liste", "↻ full list")}</button>
               </div>
-              {modelsFor(p).map((m) => {
+              {models.map((m) => {
                 const sel = p.id === activeProvider && p.model === m.id;
                 return (
                   <button key={m.id} className={"mi ms-model" + (sel ? " sel" : "")} onClick={() => { switchModel(p.id, m.id); setOpen(false); }}>
-                    <span className="mi-t">{m.id}{sel && <span className="check">✓</span>}</span>
+                    <span className="mi-t">
+                      <span>{m.id}</span>
+                      <span className="ms-model-meta">
+                        {needle && <span className="ms-provider-tag">{p.name}</span>}
+                        {sel && <span className="check">✓</span>}
+                      </span>
+                    </span>
                     {m.label !== m.id && <span className="mi-d">{m.label}</span>}
                   </button>
                 );
               })}
             </div>
           ))}
+          {usable.length > 0 && modelGroups.length === 0 && (
+            <div className="ms-empty">{language === "en" ? `No model found for “${query}”.` : `“${query}” için model bulunamadı.`}</div>
+          )}
           <div className="menu-sep" />
           <button className="mi link" onClick={() => { setOpen(false); onSettings("providers"); }}>
-            Sağlayıcıları yönet (anahtar ekle / sil) →
+            {t("Sağlayıcıları yönet (anahtar ekle / sil)", "Manage providers (add / remove keys)")} →
           </button>
         </div>
       )}
@@ -285,6 +336,7 @@ export function Topbar({ onSettings }: { onSettings: (s: SettingsSection) => voi
   const modeInfo = MODES.find((m) => m.id === mode);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const { t, language } = useUi();
 
   if (!conv) return null;
 
@@ -304,7 +356,7 @@ export function Topbar({ onSettings }: { onSettings: (s: SettingsSection) => voi
             onBlur={() => { renameConv(conv.id, draft); setEditing(false); }}
           />
         ) : (
-          <span className="title" title="Çift tıkla: yeniden adlandır" onDoubleClick={() => { setEditing(true); setDraft(conv.title); }}>
+          <span className="title" title={t("Çift tıkla: yeniden adlandır", "Double-click to rename")} onDoubleClick={() => { setEditing(true); setDraft(conv.title); }}>
             {conv.title}
           </span>
         )}
@@ -312,32 +364,32 @@ export function Topbar({ onSettings }: { onSettings: (s: SettingsSection) => voi
 
       <div className="tb-controls">
         <Drop
-          label={<><span className="k">◎</span>{persona?.name || "—"}</>}
-          tip="Persona — bu sohbette modelin kimliği / üslubu"
+          label={<><span className="k">◎</span>{persona?.id === "std" ? t("Standart", "Standard") : persona?.name || "—"}</>}
+          tip={t("Persona — bu sohbette modelin kimliği / üslubu", "Persona — the model's identity and style in this chat")}
         >
           {personas.map((p) => (
             <button key={p.id} className={"mi" + (p.id === persona?.id ? " sel" : "")} onClick={() => setPersona(conv.id, p.id)}>
-              <span className="mi-t">{p.name}{p.id === persona?.id && <span className="check">✓</span>}</span>
-              <span className="mi-d">{p.system.slice(0, 72)}{p.system.length > 72 ? "…" : ""}</span>
+              <span className="mi-t">{p.id === "std" ? t("Standart", "Standard") : p.name}{p.id === persona?.id && <span className="check">✓</span>}</span>
+              <span className="mi-d">{p.id === "std" ? t("Persona talimatı yok; modele yalnızca sohbet gönderilir.", "No persona instruction; only the chat is sent to the model.") : <>{p.system.slice(0, 72)}{p.system.length > 72 ? "…" : ""}</>}</span>
             </button>
           ))}
           <div className="menu-sep" />
-          <button className="mi link" onClick={() => onSettings("personas")}>Personaları yönet →</button>
+          <button className="mi link" onClick={() => onSettings("personas")}>{t("Personaları yönet", "Manage personas")} →</button>
         </Drop>
 
         <Drop
           active={mode !== "normal"}
-          label={<><span className="k">∿</span>{modeInfo?.label || "Normal"}</>}
-          tip="Mod — yanıtın düşünme kalıbı"
+          label={<><span className="k">∿</span>{modeInfo ? modeLabel(modeInfo, language) : t("Normal", "Normal")}</>}
+          tip={t("Mod — yanıtın düşünme kalıbı", "Mode — the response's reasoning pattern")}
         >
           <button className={"mi" + (mode === "normal" ? " sel" : "")} onClick={() => setMode("normal")}>
-            <span className="mi-t">Normal{mode === "normal" && <span className="check">✓</span>}</span>
-            <span className="mi-d">{MODE_NORMAL_DESC}</span>
+            <span className="mi-t">{t("Normal", "Normal")}{mode === "normal" && <span className="check">✓</span>}</span>
+            <span className="mi-d">{language === "en" ? MODE_NORMAL_DESC_EN : MODE_NORMAL_DESC}</span>
           </button>
           {MODES.map((m) => (
             <button key={m.id} className={"mi" + (mode === m.id ? " sel" : "")} onClick={() => setMode(m.id)}>
-              <span className="mi-t">{m.label}{mode === m.id && <span className="check">✓</span>}</span>
-              <span className="mi-d">{m.desc}</span>
+              <span className="mi-t">{modeLabel(m, language)}{mode === m.id && <span className="check">✓</span>}</span>
+              <span className="mi-d">{modeDesc(m, language)}</span>
             </button>
           ))}
         </Drop>
@@ -345,17 +397,17 @@ export function Topbar({ onSettings }: { onSettings: (s: SettingsSection) => voi
         <button
           className={"switch-wrap" + (diffOn ? " on" : "")}
           onClick={toggleDiff}
-          data-tip="Karşılaştırma: sorunuz aynı anda iki sağlayıcıya gider, yanıtlar yan yana gösterilir."
+          data-tip={t("Karşılaştırma: sorunuz aynı anda iki sağlayıcıya gider, yanıtlar yan yana gösterilir.", "Compare: your question goes to two providers at once and answers are shown side by side.")}
         >
           <span className="switch"><span className="knob" /></span>
-          Karşılaştır
+          {t("Karşılaştır", "Compare")}
         </button>
 
         <span className="tb-sep" />
 
         <ModelSwitch onSettings={onSettings} />
 
-        <button className="iconbtn" title="Ayarlar" onClick={() => onSettings("providers")}>
+        <button className="iconbtn" title={t("Ayarlar", "Settings")} onClick={() => onSettings("providers")}>
           <img src="/brands/favicon-32.png" alt="" width="18" height="18" draggable={false} style={{ borderRadius: 4, display: "block", opacity: 0.92 }} />
         </button>
       </div>
@@ -390,13 +442,14 @@ function fmtCtx(n: number) {
 
 function Budget({ msgs, personaSystem }: { msgs: Msg[]; personaSystem: string }) {
   const { providers, activeProvider } = useStore();
+  const { t, language } = useUi();
   const [open, setOpen] = useState(false);
   const p = providers.find((x) => x.id === activeProvider);
   const cap = resolveModelCtx(p?.model, p?.provider);
   const seg = [
-    { label: "persona talimatı", v: estTokens(personaSystem), c: "var(--teal)" },
-    { label: "sohbet geçmişi", v: msgs.filter((m) => !m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--steel)" },
-    { label: "dondurulmuş (gönderilmiyor)", v: msgs.filter((m) => m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--txt-3)" },
+    { label: t("persona talimatı", "persona instruction"), v: estTokens(personaSystem), c: "var(--teal)" },
+    { label: t("sohbet geçmişi", "chat history"), v: msgs.filter((m) => !m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--steel)" },
+    { label: t("dondurulmuş (gönderilmiyor)", "frozen (not sent)"), v: msgs.filter((m) => m.frozen).reduce((a, m) => a + estTokens(m.text), 0), c: "var(--txt-3)" },
   ];
   const total = seg.reduce((a, s) => a + s.v, 0);
   const pct = Math.min(100, Math.round((total / cap) * 100));
@@ -404,26 +457,26 @@ function Budget({ msgs, personaSystem }: { msgs: Msg[]; personaSystem: string })
   return (
     <div className="budget">
       <button className="budget-head" onClick={() => setOpen((o) => !o)}
-        title="Aktif modelin bağlam penceresine göre tahmini doluluk. Doldukça eski mesajları dondurun.">
+        title={t("Aktif modelin bağlam penceresine göre tahmini doluluk. Doldukça eski mesajları dondurun.", "Estimated usage of the active model's context window. Freeze old messages as it fills up.")}>
         <span className="bar">
           <i style={{ width: Math.min(100, (total / cap) * 100) + "%", background: heat }} />
         </span>
         <span className="budget-txt">
-          Bağlam %{pct} · ~{total.toLocaleString("tr-TR")} / {fmtCtx(cap)}
+          {t("Bağlam", "Context")} %{pct} · ~{total.toLocaleString(locale(language))} / {fmtCtx(cap)}
           {p?.model ? ` · ${p.model.split("/").pop()}` : ""} {open ? "▴" : "▾"}
         </span>
       </button>
       {open && (
         <div className="budget-detail">
           <span className="budget-model">
-            Model: <b>{p?.model || "seçili değil"}</b>
+            {t("Model", "Model")}: <b>{p?.model || t("seçili değil", "not selected")}</b>
             {p?.name ? ` (${p.name})` : ""}
           </span>
-          <span>Pencere: <b>{fmtCtx(cap)}</b> token · doluluk <b>%{pct}</b></span>
+          <span>{t("Pencere", "Window")}: <b>{fmtCtx(cap)}</b> token · {t("doluluk", "usage")} <b>%{pct}</b></span>
           {seg.map((s, i) => (
-            <span key={i}><i style={{ background: s.c }} />{s.label} · ~{s.v.toLocaleString("tr-TR")}</span>
+            <span key={i}><i style={{ background: s.c }} />{s.label} · ~{s.v.toLocaleString(locale(language))}</span>
           ))}
-          <span className="budget-note">Tahminî (harf ÷ 4). Gerçek tokenizer modele göre değişir.</span>
+          <span className="budget-note">{t("Tahminî (harf ÷ 4). Gerçek tokenizer modele göre değişir.", "Estimate (characters ÷ 4). The actual tokenizer varies by model.")}</span>
         </div>
       )}
     </div>
@@ -433,6 +486,7 @@ function Budget({ msgs, personaSystem }: { msgs: Msg[]; personaSystem: string })
 /* ---------------- Reasoning ---------------- */
 function Reasoning({ nodes }: { nodes: ReasonNode[] }) {
   const [open, setOpen] = useState(false);
+  const { t } = useUi();
   if (!nodes.length) return null;
   // SSE deltas arrive token-by-token; merge same-kind pieces, then split on blank
   // lines so the trace reads as clean paragraphs instead of one bullet per token.
@@ -450,7 +504,7 @@ function Reasoning({ nodes }: { nodes: ReasonNode[] }) {
   return (
     <div className="reason">
       <button onClick={() => setOpen((o) => !o)}>
-        {open ? "▾" : "▸"} Düşünme süreci <span className="dim">· {open ? "gizle" : "göster"}</span>
+        {open ? "▾" : "▸"} {t("Düşünme süreci", "Reasoning process")} <span className="dim">· {open ? t("gizle", "hide") : t("göster", "show")}</span>
       </button>
       {open && (
         <div className="graph">
@@ -462,13 +516,14 @@ function Reasoning({ nodes }: { nodes: ReasonNode[] }) {
 }
 
 /* ---------------- Single message ---------------- */
-export function MessageView({ m, cid, compact }: { m: Msg; cid: string; compact?: boolean }) {
+export function MessageView({ m, cid, compact, canRegenerate }: { m: Msg; cid: string; compact?: boolean; canRegenerate?: boolean }) {
   const { streaming } = useStore();
+  const { t, language } = useUi();
   const freeze = () => useStore.getState().freezeMsg(cid, m.id);
   const copy = () => {
     void navigator.clipboard?.writeText(m.text).then(
-      () => useStore.getState().toast("Panoya kopyalandı."),
-      () => useStore.getState().toast("Kopyalama başarısız.")
+      () => useStore.getState().toast(t("Panoya kopyalandı.", "Copied to clipboard.")),
+      () => useStore.getState().toast(t("Kopyalama başarısız.", "Copy failed."))
     );
   };
   const isUser = m.role === "user";
@@ -482,25 +537,25 @@ export function MessageView({ m, cid, compact }: { m: Msg; cid: string; compact?
           <ProviderAvatar name={m.providerName} model={m.model} />
           <span className="who">{aiLabel}</span>
           {m.providerName && m.model && <span className="model-tag">{m.model}</span>}
-          {m.frozen && <span className="tag-chip">dondurulmuş</span>}
-          {m.stopped && <span className="tag-chip warn">durduruldu</span>}
+          {m.frozen && <span className="tag-chip">{t("dondurulmuş", "frozen")}</span>}
+          {m.stopped && <span className="tag-chip warn">{t("durduruldu", "stopped")}</span>}
         </div>
       )}
       {isUser && (m.frozen || m.stopped) && (
         <div className="msg-head user-flags">
-          {m.frozen && <span className="tag-chip">dondurulmuş</span>}
-          {m.stopped && <span className="tag-chip warn">durduruldu</span>}
+          {m.frozen && <span className="tag-chip">{t("dondurulmuş", "frozen")}</span>}
+          {m.stopped && <span className="tag-chip warn">{t("durduruldu", "stopped")}</span>}
         </div>
       )}
 
       <div className={"msg-body" + (m.failed ? " failed" : "")}>
-        {m.image && <img className="msg-img" src={m.image} alt="Gönderilen görsel" />}
+        {m.image && <img className="msg-img" src={m.image} alt={t("Gönderilen görsel", "Uploaded image")} />}
         {m.text
           ? <Markdown text={m.text} />
           : waiting
             ? <span className="pulse"><span className="dot" /><span className="dot" /><span className="dot" /></span>
             : m.stopped
-              ? <span className="dim">Yanıt durduruldu.</span>
+              ? <span className="dim">{t("Yanıt durduruldu.", "Response stopped.")}</span>
               : null}
       </div>
 
@@ -508,28 +563,20 @@ export function MessageView({ m, cid, compact }: { m: Msg; cid: string; compact?
 
       {!isUser && (
         <div className="meta">
-          {m.ms != null && <span className="mi-meta" title="Yanıt süresi">{fmtDur(m.ms)}</span>}
-          {m.confidence != null && (
-            <span
-              className="cal"
-              title="Güven skoru: modelin kendi yanıtına 0–100 puanı. Düşükse şüpheyle yaklaşın."
-            >
-              <span className={"heat " + (m.confidence > .7 ? "high" : m.confidence > .4 ? "mid" : "low")} />
-              güven %{Math.round(m.confidence * 100)}
-            </span>
-          )}
+          {m.ms != null && <span className="mi-meta" title={t("Yanıt süresi", "Response time")}>{fmtDur(m.ms, language)}</span>}
           {m.fresh && (
-            <span className="fresh" title="Canlı internet yok; eğitim verisinden üretir. Güncel olaylarda yanılabilir.">
-              eğitim verisi
+            <span className="fresh" title={m.fresh === "web" ? t("Güncel web kaynakları kullanıldı.", "Current web sources were used.") : t("Canlı internet yok; eğitim verisinden üretir. Güncel olaylarda yanılabilir.", "No live web access; generated from training data and may be wrong about current events.")}>
+              {m.fresh === "web" ? t("web kaynakları", "web sources") : t("eğitim verisi", "training data")}
             </span>
           )}
           <span className="meta-actions">
-            <button className="mini" onClick={copy} title="Yanıtı panoya kopyala">kopyala</button>
+            <button className="mini" onClick={copy} title={t("Yanıtı panoya kopyala", "Copy response to clipboard")}>{t("kopyala", "copy")}</button>
+            {canRegenerate && <button className="mini" onClick={() => void useStore.getState().regenerate(cid, m.id)} title={t("Aynı soruya yeniden yanıt üret", "Generate another answer to the same question")}>{t("yeniden üret", "regenerate")}</button>}
             <button
               className={"mini" + (m.frozen ? " on" : "")}
               onClick={freeze}
-              title="Dondur: modele gönderilmez, ekranda kalır. Tekrar tıklayınca çözülür."
-            >{m.frozen ? "çöz" : "dondur"}</button>
+              title={t("Dondur: modele gönderilmez, ekranda kalır. Tekrar tıklayınca çözülür.", "Freeze: keep it on screen but exclude it from model context. Click again to unfreeze.")}
+            >{m.frozen ? t("çöz", "unfreeze") : t("dondur", "freeze")}</button>
           </span>
         </div>
       )}
@@ -538,8 +585,9 @@ export function MessageView({ m, cid, compact }: { m: Msg; cid: string; compact?
 }
 
 /* ---------------- Diff pair ---------------- */
-function DiffPair({ a, b, cid }: { a: Msg; b: Msg; cid: string }) {
+function DiffPair({ a, b, cid, canRegenerate }: { a: Msg; b: Msg; cid: string; canRegenerate?: boolean }) {
   const [showDiff, setShowDiff] = useState(false);
+  const { t } = useUi();
   return (
     <div className="pair">
       <div className="pair-cols">
@@ -548,8 +596,9 @@ function DiffPair({ a, b, cid }: { a: Msg; b: Msg; cid: string }) {
       </div>
       <div className="pair-foot">
         <button className="mini" onClick={() => setShowDiff((s) => !s)}>
-          {showDiff ? "▾ Satır farkını gizle" : "▸ Satır farkını göster"}
+          {showDiff ? t("▾ Satır farkını gizle", "▾ Hide line diff") : t("▸ Satır farkını göster", "▸ Show line diff")}
         </button>
+        {canRegenerate && <button className="mini" onClick={() => void useStore.getState().regenerate(cid, a.id)}>{t("yeniden üret", "regenerate")}</button>}
       </div>
       {showDiff && <DiffView a={a.text} b={b.text} na={a.providerName || "A"} nb={b.providerName || "B"} />}
     </div>
@@ -584,10 +633,10 @@ export function Stream() {
   return (
     <div className="stream" ref={ref} onScroll={onScroll}>
       {conv.msgs.length > 0 && <Budget msgs={conv.msgs} personaSystem={persona?.system || ""} />}
-      {groups.map((g) =>
+      {groups.map((g, i) =>
         Array.isArray(g)
-          ? <DiffPair key={g[0].pairId} a={g[0]} b={g[1]} cid={active} />
-          : <MessageView key={g.id} m={g} cid={active} />
+          ? <DiffPair key={g[0].pairId} a={g[0]} b={g[1]} cid={active} canRegenerate={i === groups.length - 1} />
+          : <MessageView key={g.id} m={g} cid={active} canRegenerate={i === groups.length - 1 && g.role === "assistant"} />
       )}
     </div>
   );
@@ -596,23 +645,27 @@ export function Stream() {
 /* ---------------- Empty state ---------------- */
 export function EmptyState({ onSettings }: { onSettings: (s: SettingsSection) => void }) {
   const { send, providers, activeProvider, setMode } = useStore();
+  const { t, language } = useUi();
   const provider = providers.find((p) => p.id === activeProvider);
-  const examples = [
+  const examples = language === "en" ? [
+    { title: "Stress-test a claim", desc: "Skeptic mode examines the claim against evidence.", mode: "skeptic" as const, prompt: "Examine the claim that electric cars are greener than diesel cars under all conditions." },
+    { title: "Find the root cause", desc: "First-principles mode starts from fundamental truths.", mode: "firstprinciples" as const, prompt: "Why do rent prices keep rising? Explain from first principles." },
+    { title: "Compare two models", desc: "See two providers answer side by side.", mode: null, prompt: "Does remote work improve productivity? Discuss briefly." },
+  ] : [
     { title: "Bir iddiayı sınava çek", desc: "Şüpheci mod açılır, iddia kanıtlarıyla sorgulanır.", mode: "skeptic" as const, prompt: "Elektrikli arabanın dizelden her koşulda daha çevreci olduğu iddiasını incele." },
     { title: "Kök nedene in", desc: "İlk prensip modu ile ezber değil, temel doğrular.", mode: "firstprinciples" as const, prompt: "Kira fiyatları neden sürekli artıyor? İlk prensiplerden türeterek açıkla." },
     { title: "İki modeli yarıştır", desc: "Karşılaştırma ile iki sağlayıcıdan yan yana yanıt.", mode: null, prompt: "Uzaktan çalışma verimliliği artırır mı? Kısaca tartış." },
   ];
   return (
     <div className="empty">
-      <div className="empty-kicker">USTURA · yerel muhakeme stüdyosu</div>
-      <h2>Neyi <em>muhakeme</em> edelim?</h2>
+      <div className="empty-kicker">{t("USTURA · yerel muhakeme stüdyosu", "USTURA · local reasoning studio")}</div>
+      <h2>{language === "en" ? <>What should we <em>reason</em> through?</> : <>Neyi <em>muhakeme</em> edelim?</>}</h2>
       <p>
-        Sorunuzu seçtiğiniz yapay zekâ modeline iletir; bellek, düşünme modları ve
-        karşılaştırma araçlarıyla yanıtı şeffaflaştırır. Verileriniz bilgisayarınızda kalır.
+        {t("Sorunuzu seçtiğiniz yapay zekâ modeline iletir; bellek, düşünme modları ve karşılaştırma araçlarıyla yanıtı şeffaflaştırır. Verileriniz bilgisayarınızda kalır.", "Send your question to the AI model you choose; use memory, reasoning modes, and comparison tools to make the answer transparent. Your data stays on your computer.")}
       </p>
       {!provider && (
         <button className="empty-warn" onClick={() => onSettings("providers")}>
-          ⚠ Henüz sağlayıcı eklenmemiş — başlamak için API anahtarı ekleyin →
+          ⚠ {t("Henüz sağlayıcı eklenmemiş — başlamak için API anahtarı ekleyin", "No provider added yet — add an API key to begin")} →
         </button>
       )}
       <div className="hooks">
@@ -624,15 +677,19 @@ export function EmptyState({ onSettings }: { onSettings: (s: SettingsSection) =>
         ))}
       </div>
       <div className="hint">
-        <kbd>Enter</kbd> gönderir · <kbd>Ctrl</kbd>+<kbd>K</kbd> komut paleti · metin seçince yeniden yazma menüsü açılır
+        <kbd>Enter</kbd> {t("gönderir", "sends")} · <kbd>Ctrl</kbd>+<kbd>K</kbd> {t("komut paleti", "command palette")} · {t("metin seçince yeniden yazma menüsü açılır", "select text to open the rewrite menu")}
       </div>
     </div>
   );
 }
 
 /* ---------------- Composer ---------------- */
+const WEB_OFF_ICON = new URL("../web on web off/25314d2f-5e90-4f17-bc98-8edf0bbe41c2.png", import.meta.url).href;
+const WEB_ON_ICON = new URL("../web on web off/97034f43-e536-4630-9dec-a14c17ec4d5f.png", import.meta.url).href;
+
 export function Composer() {
-  const { mode, streaming, setMode, send, stop, thinking, setThinking } = useStore();
+  const { mode, streaming, setMode, send, stop, thinking, setThinking, webOn, setWebOn } = useStore();
+  const { t, language } = useUi();
   const [text, setText] = useState("");
   const [img, setImg] = useState<{ data: string; mime: string } | null>(null);
   const [float, setFloat] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -697,33 +754,43 @@ export function Composer() {
     <>
       {float && (
         <div className="floatmenu" style={{ left: float.x, top: float.y, transform: "translate(-50%,-100%)" }}>
-          <span className="fm-label">Seçili metni:</span>
-          <button onClick={() => { const t = float.text; setFloat(null); submit("Şu seçili kısmı daha teknik bir dille yeniden yaz: \"" + t + "\""); }}>daha teknik yaz</button>
-          <button onClick={() => { const t = float.text; setFloat(null); submit("Şu seçili kısmı daha kısa yaz: \"" + t + "\""); }}>kısalt</button>
-          <button onClick={() => { const t = float.text; setFloat(null); submit("Şu seçili kısmı örneklerle açıklayarak yeniden yaz: \"" + t + "\""); }}>örnekle açıkla</button>
+          <span className="fm-label">{t("Seçili metni:", "Selected text:")}</span>
+          <button onClick={() => { const selected = float.text; setFloat(null); submit(language === "en" ? `Rewrite this selection in more technical language: "${selected}"` : `Şu seçili kısmı daha teknik bir dille yeniden yaz: "${selected}"`); }}>{t("daha teknik yaz", "make technical")}</button>
+          <button onClick={() => { const selected = float.text; setFloat(null); submit(language === "en" ? `Rewrite this selection more concisely: "${selected}"` : `Şu seçili kısmı daha kısa yaz: "${selected}"`); }}>{t("kısalt", "shorten")}</button>
+          <button onClick={() => { const selected = float.text; setFloat(null); submit(language === "en" ? `Rewrite and explain this selection with examples: "${selected}"` : `Şu seçili kısmı örneklerle açıklayarak yeniden yaz: "${selected}"`); }}>{t("örnekle açıkla", "explain with examples")}</button>
           <button className="fm-x" onClick={() => setFloat(null)}>✕</button>
         </div>
       )}
       <div className="composer">
         {modeInfo && (
           <div className="mode-banner">
-            <span><b>{modeInfo.label} modu</b> — {modeInfo.desc}</span>
-            <button onClick={() => setMode("normal")} title="Normal moda dön">✕</button>
+            <span><b>{modeLabel(modeInfo, language)} {t("modu", "mode")}</b> — {modeDesc(modeInfo, language)}</span>
+            <button onClick={() => setMode("normal")} title={t("Normal moda dön", "Return to Normal mode")}>✕</button>
           </div>
         )}
         {img && (
           <div className="attach-strip">
-            <img className="attach-thumb" src={img.data} alt="Eklenen görsel" />
-            <span className="attach-info">Görsel eklendi — Gemini okur, aktif model yanıtlar.</span>
-            <button className="mini" onClick={() => setImg(null)} title="Görseli kaldır">✕ kaldır</button>
+            <img className="attach-thumb" src={img.data} alt={t("Eklenen görsel", "Attached image")} />
+            <span className="attach-info">{t("Görsel eklendi — Gemini okur, aktif model yanıtlar.", "Image attached — Gemini reads it and the active model responds.")}</span>
+            <button className="mini" onClick={() => setImg(null)} title={t("Görseli kaldır", "Remove image")}>✕ {t("kaldır", "remove")}</button>
           </div>
         )}
         <div className="band">
+          <button
+            className={"web-btn" + (webOn ? " on" : "")}
+            onClick={() => setWebOn(!webOn)}
+            title={webOn ? t("Web açık — seçili web motoru güncel bilgi arar", "Web on — the selected web engine searches for current information") : t("Web kapalı — internete arama isteği gönderilmez", "Web off — no search request is sent")}
+            aria-label={webOn ? t("Web açık", "Web on") : t("Web kapalı", "Web off")}
+            aria-pressed={webOn}
+            disabled={streaming}
+          >
+            <img src={webOn ? WEB_ON_ICON : WEB_OFF_ICON} alt="" draggable={false} />
+          </button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) readImageFile(f); e.target.value = ""; }} />
           <button
             className={"attach-btn" + (img ? " on" : "")}
             onClick={() => fileRef.current?.click()}
-            title="Görsel ekle (Ctrl+V ile de yapıştırılabilir)"
+            title={t("Görsel ekle (Ctrl+V ile de yapıştırılabilir)", "Attach image (you can also paste with Ctrl+V)")}
           >
             <svg className="attach-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
               <path d="M21.44 11.05l-8.49 8.49a5.25 5.25 0 01-7.42-7.42l8.84-8.84a3.5 3.5 0 014.95 4.95l-8.84 8.84a1.75 1.75 0 01-2.47-2.47l7.78-7.78" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
@@ -732,26 +799,26 @@ export function Composer() {
           <textarea
             ref={ta}
             rows={1}
-            placeholder={img ? "Görselle ilgili sorunuzu yazın (boş bırakılabilir)…" : "Mesajınızı yazın…"}
+            placeholder={img ? t("Görselle ilgili sorunuzu yazın (boş bırakılabilir)…", "Ask about the image (optional)…") : t("Mesajınızı yazın…", "Type your message…")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(text); } }}
           />
           {streaming
-            ? <button className="send stop" onClick={stop} title="Yanıtı durdur">■</button>
+            ? <button className="send stop" onClick={stop} title={t("Yanıtı durdur", "Stop response")}>■</button>
             : (
               <>
                 <div className="think-pick" ref={thinkRef}>
                   <button
                     className={"think-btn" + (thinkOpen ? " open" : "") + (thinking !== "off" ? " on" : "")}
                     onClick={() => setThinkOpen((o) => !o)}
-                    data-tip="Düşünme seviyesi: model yanıtlamadan önce ne kadar düşünsün? Model desteklemiyorsa otomatik yok sayılır."
+                    data-tip={t("Düşünme seviyesi: model yanıtlamadan önce ne kadar düşünsün? Model desteklemiyorsa otomatik yok sayılır.", "Reasoning level: how much should the model reason before answering? Ignored automatically if unsupported.")}
                   >
-                    {THINKING.find((t) => t.id === thinking)?.label || "Düşünme"} {thinkOpen ? "▾" : "▴"}
+                    {(() => { const item = THINKING.find((x) => x.id === thinking); return item ? thinkingLabel(item, language) : t("Düşünme", "Reasoning"); })()} {thinkOpen ? "▾" : "▴"}
                   </button>
                   {thinkOpen && (
                     <div className="think-menu">
-                      <div className="tm-head">Düşünme seviyesi</div>
+                      <div className="tm-head">{t("Düşünme seviyesi", "Reasoning level")}</div>
                       {THINKING.map((t) => (
                         <button
                           key={t.id}
@@ -759,18 +826,18 @@ export function Composer() {
                           onClick={() => { setThinking(t.id); setThinkOpen(false); }}
                         >
                           <span className="think-dot" />
-                          <span className="tm-txt"><b>{t.label}</b><small>{t.desc}</small></span>
+                          <span className="tm-txt"><b>{thinkingLabel(t, language)}</b><small>{thinkingDesc(t, language)}</small></span>
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
-                <button className="send" disabled={!text.trim() && !img} onClick={() => submit(text)} title="Gönder (Enter)">➤</button>
+                <button className="send" disabled={!text.trim() && !img} onClick={() => submit(text)} title={t("Gönder (Enter)", "Send (Enter)")}>➤</button>
               </>
             )}
         </div>
         <div className="composer-hint">
-          Enter gönderir · Shift+Enter yeni satır · Ctrl+V ile görsel yapıştırılabilir · akış üzerinde metin seçerseniz yeniden yazma menüsü açılır
+          {t("Enter gönderir · Shift+Enter yeni satır · Ctrl+V ile görsel yapıştırılabilir · akış üzerinde metin seçerseniz yeniden yazma menüsü açılır", "Enter sends · Shift+Enter adds a new line · Ctrl+V pastes an image · select text in the stream to open the rewrite menu")}
         </div>
       </div>
     </>

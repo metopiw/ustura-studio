@@ -28,8 +28,8 @@ Klasik sohbetin ötesinde birkaç şey var:
 - **Birden fazla sağlayıcı:** Gemini, NVIDIA NIM, Groq, OpenRouter veya OpenAI-uyumlu özel uçlar.  
 - **Karşılaştırma:** Aynı soruyu iki modele birden yollayıp yanıtları yan yana okuyorsun. “Hangisi daha net?” tartışması artık his değil, ekran.  
 - **Persona ve modlar:** Üslubu ve düşünme kalıbını sohbete göre değiştiriyorsun (şüpheci, özet, ilk prensip…).  
-- **Düşünme seviyesi, bellek, görsel köprüsü, güven skoru** — muhakemeyi şeffaflaştıran küçük ama işe yarar parçalar.  
-- Arayüz **Türkçe**; koyu, sakin, stüdyo hissi.
+- **Düşünme seviyesi, bellek, görsel köprüsü, yanıtı yeniden üretme** — muhakemeyi şeffaflaştıran küçük ama işe yarar parçalar.
+- Arayüz **Türkçe ve İngilizce**; koyu, sakin, stüdyo hissi.
 
 Kısaca: “tek model, tek kutu, bulut hesabı” yerine **yerel kontrol paneli**.
 

@@ -1,10 +1,10 @@
 # USTURA — Agent Onboarding
 
-Yerel (localhost) muhakeme stüdyosu. Kullanıcı coder değil; açıklamalar buton dilinde, Türkçe.
+Yerel (localhost) muhakeme stüdyosu. Kullanıcı coder değil; açıklamalar seçili arayüz dilinde ve buton diliyle yapılır. Arayüz yalnızca Türkçe ve İngilizce destekler.
 
 ## Amaç
 Gemini / NVIDIA NIM / Groq / OpenRouter / Cloudflare / Cerebras / özel OpenAI-uyumlu sohbet.
-Anahtarlar `api.txt`, sohbetler diskte (buluta yazılmaz).
+Sohbet sağlayıcı anahtarları `api.txt`, ayrı Gemini web anahtarı/tercihi `web-api.txt`, sohbetler diskte tutulur (buluta yazılmaz).
 
 ## Stack
 - React 18 + TypeScript + Zustand
@@ -20,6 +20,7 @@ Anahtarlar `api.txt`, sohbetler diskte (buluta yazılmaz).
 ## Disk (kişisel — git'e gitmez)
 ```
 api.txt                          # sağlayıcı anahtarları
+web-api.txt                      # web motoru tercihi + isteğe bağlı Gemini web anahtarı
 sohbet gecmisi/
   meta.json                      # bellek + UI ayarları (sohbet gövdesi YOK)
   sohbetler/
@@ -33,21 +34,23 @@ vite.config.ts   # yerel API + disk store
 src/store.ts     # iş mantığı
 src/panels.tsx   # ayarlar + PRESETS
 src/chat.tsx     # sohbet UI
-src/providers.ts # stream / vision / confidence
+src/providers.ts # stream / vision
 src/lib.ts       # tipler + bridge
+src/i18n.ts      # Türkçe / İngilizce seçim yardımcıları
 src/styles.css   # tasarım
 ```
 
 ## Özellikler (koru)
-Persona, mod, karşılaştır (diff), hızlı model, düşünme seviyesi, bellek, güven skoru, dondur, görsel köprüsü, SSE stop, sağlayıcı CRUD, Ctrl+K, modele göre context %.
+Persona (talimatsız Standart dahil), mod, karşılaştır (diff), sağlayıcı gruplu model arama, düşünme seviyesi, bellek, yanıtı yeniden üret, kod kopyalama, dondur, görsel köprüsü, SSE stop, sağlayıcı CRUD, Ctrl+K, modele göre context %, sınırlı web araması ve Türkçe/İngilizce arayüz.
 
 ## Dokunulmaz
-1. Anahtarlar sadece `api.txt` (localStorage yok)
-2. Disk köprüsü: `/api/ustura/store` + `/api/ustura/providers`
-3. UI metinleri Türkçe
+1. Sohbet anahtarları sadece `api.txt`, web tercihi/anahtarı sadece `web-api.txt` (localStorage yok)
+2. Disk köprüsü: `/api/ustura/store` + `/api/ustura/providers` + `/api/ustura/web-settings` + `/api/ustura/web-search`
+3. UI metinleri yalnızca Türkçe ve İngilizce; üçüncü dil ekleme
 4. Thinking fallback (desteklemezse parametresiz tekrar)
 5. `npm run build` yeşil
 6. Sohbetler: klasörde ayrı JSON (tek dev sohbetler.json'a geri dönme)
+7. Web bağlamı: en fazla 6 sonuç, sonuç başına 700 karakter; tam sayfa indirme veya sınırsız sonuç yok
 
 ## UI
 - Çelik mavi vurgu; sahte marka logosu yasak

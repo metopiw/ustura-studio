@@ -10,7 +10,6 @@ export interface Msg {
   id: string; role: Role; text: string; ts: number;
   model?: string; ms?: number;
   reasoning?: ReasonNode[];
-  confidence?: number;          // 0..1 calibration heat
   fresh?: "train" | "web";      // freshness badge
   frozen?: boolean;             // excluded from context budget
   pairId?: string;              // diff: two answers sharing one pairId render side-by-side
@@ -22,6 +21,8 @@ export interface Msg {
 }
 export interface Persona { id: string; name: string; system: string; }
 export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
+export type WebEngine = "free" | "gemini";
+export interface WebSettings { engine: WebEngine; hasGeminiKey: boolean; file: string; }
 export interface ProviderCfg {
   id: string;
   name: string;
@@ -36,32 +37,38 @@ export interface MemItem { id: string; text: string; ts: number; }
 export interface ToastItem { id: string; text: string; }
 export type Mode = "normal" | "skeptic" | "steelman" | "devil" | "firstprinciples" | "summarize";
 
-export const MODES: { id: Mode; label: string; prefix: string; desc: string }[] = [
-  { id: "skeptic", label: "Şüpheci", desc: "Her iddiayı kanıtla sınar; dayanaksız noktaları ve zayıf halkaları açıkça işaretler.", prefix: "Tüm iddialara şüpheyle yaklaş; kanıt olmayanı işaret et, zayıf halkayı söyle." },
-  { id: "steelman", label: "Çelik-adam", desc: "Karşı görüşün en güçlü, en adil hâlini kurar; ancak ondan sonra yanıtlar.", prefix: "Karşı görüşün en güçlü, en adil halini kur, sonra ancak yanıtla." },
-  { id: "devil", label: "Şeytanın avukatı", desc: "Baskın varsayıma karşı en sert karşı argümanı üretir.", prefix: "Baskın varsayıma karşı en sert karşı-argümanı üret." },
-  { id: "firstprinciples", label: "İlk prensip", desc: "Ezberi bırakır; sorunu kök doğrulara indirip oradan yeniden türetir.", prefix: "Ezberi bırak; problemi kök doğrulara indirge, oradan türet." },
-  { id: "summarize", label: "Özet", desc: "Uzun yazmaz; konunun en yoğun, en kısa özetini verir.", prefix: "Uzun olma; en yoğun, en kısa özeti ver." },
+export const MODES: { id: Mode; label: string; labelEn: string; prefix: string; prefixEn: string; desc: string; descEn: string }[] = [
+  { id: "skeptic", label: "Şüpheci", labelEn: "Skeptic", desc: "Her iddiayı kanıtla sınar; dayanaksız noktaları ve zayıf halkaları açıkça işaretler.", descEn: "Tests every claim against evidence and clearly flags unsupported points and weak links.", prefix: "Tüm iddialara şüpheyle yaklaş; kanıt olmayanı işaret et, zayıf halkayı söyle.", prefixEn: "Approach every claim skeptically; flag unsupported statements and identify weak links." },
+  { id: "steelman", label: "Çelik-adam", labelEn: "Steelman", desc: "Karşı görüşün en güçlü, en adil hâlini kurar; ancak ondan sonra yanıtlar.", descEn: "Builds the strongest, fairest version of the opposing view before responding.", prefix: "Karşı görüşün en güçlü, en adil halini kur, sonra ancak yanıtla.", prefixEn: "Build the strongest and fairest version of the opposing view before responding." },
+  { id: "devil", label: "Şeytanın avukatı", labelEn: "Devil's advocate", desc: "Baskın varsayıma karşı en sert karşı argümanı üretir.", descEn: "Produces the strongest counterargument to the dominant assumption.", prefix: "Baskın varsayıma karşı en sert karşı-argümanı üret.", prefixEn: "Produce the strongest counterargument to the dominant assumption." },
+  { id: "firstprinciples", label: "İlk prensip", labelEn: "First principles", desc: "Ezberi bırakır; sorunu kök doğrulara indirip oradan yeniden türetir.", descEn: "Reduces the problem to fundamental truths and rebuilds from there.", prefix: "Ezberi bırak; problemi kök doğrulara indirge, oradan türet.", prefixEn: "Reduce the problem to fundamental truths and derive the answer from them." },
+  { id: "summarize", label: "Özet", labelEn: "Summary", desc: "Uzun yazmaz; konunun en yoğun, en kısa özetini verir.", descEn: "Returns the shortest high-density summary without unnecessary length.", prefix: "Uzun olma; en yoğun, en kısa özeti ver.", prefixEn: "Be concise; provide the shortest high-density summary." },
 ];
 
 export const MODE_NORMAL_DESC = "Ek talimat yok; model soruyu olduğu gibi yanıtlar.";
+export const MODE_NORMAL_DESC_EN = "No extra instruction; the model answers the question as given.";
+export const modeLabel = (mode: (typeof MODES)[number], language: Language) => language === "en" ? mode.labelEn : mode.label;
+export const modeDesc = (mode: (typeof MODES)[number], language: Language) => language === "en" ? mode.descEn : mode.desc;
+export const modePrefix = (mode: (typeof MODES)[number], language: Language) => language === "en" ? mode.prefixEn : mode.prefix;
 
 // Thinking effort levels. Sent best-effort; server retries without them if unsupported.
 export type ThinkingLevel = "off" | "low" | "medium" | "high" | "xhigh" | "max";
-export const THINKING: { id: ThinkingLevel; label: string; desc: string }[] = [
-  { id: "off", label: "Kapalı", desc: "Model düşünmeden doğrudan yanıtlar; en hızlısı." },
-  { id: "low", label: "Düşük", desc: "Kısa bir düşünme; hızlı yanıt." },
-  { id: "medium", label: "Orta", desc: "Dengeli düşünme süresi (önerilen)." },
-  { id: "high", label: "Yüksek", desc: "Derin düşünme; daha isabetli, daha yavaş." },
-  { id: "xhigh", label: "Çok yüksek", desc: "Zor problemler için uzun düşünme." },
-  { id: "max", label: "Maks", desc: "En derin düşünme; en yavaş seçenek." },
+export const THINKING: { id: ThinkingLevel; label: string; labelEn: string; desc: string; descEn: string }[] = [
+  { id: "off", label: "Kapalı", labelEn: "Off", desc: "Model düşünmeden doğrudan yanıtlar; en hızlısı.", descEn: "Answers directly without extended reasoning; fastest." },
+  { id: "low", label: "Düşük", labelEn: "Low", desc: "Kısa bir düşünme; hızlı yanıt.", descEn: "Brief reasoning for a fast response." },
+  { id: "medium", label: "Orta", labelEn: "Medium", desc: "Dengeli düşünme süresi (önerilen).", descEn: "Balanced reasoning time (recommended)." },
+  { id: "high", label: "Yüksek", labelEn: "High", desc: "Derin düşünme; daha isabetli, daha yavaş.", descEn: "Deeper reasoning; more accurate and slower." },
+  { id: "xhigh", label: "Çok yüksek", labelEn: "Very high", desc: "Zor problemler için uzun düşünme.", descEn: "Extended reasoning for difficult problems." },
+  { id: "max", label: "Maks", labelEn: "Max", desc: "En derin düşünme; en yavaş seçenek.", descEn: "Deepest reasoning; slowest option." },
 ];
+export const thinkingLabel = (thinking: (typeof THINKING)[number], language: Language) => language === "en" ? thinking.labelEn : thinking.label;
+export const thinkingDesc = (thinking: (typeof THINKING)[number], language: Language) => language === "en" ? thinking.descEn : thinking.desc;
 
-export const fmtDur = (ms?: number) =>
-  ms == null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} sn`;
+export const fmtDur = (ms?: number, language: Language = "tr") =>
+  ms == null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} ${language === "en" ? "s" : "sn"}`;
 
-export const fmtDate = (ts: number) =>
-  new Date(ts).toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+export const fmtDate = (ts: number, language: Language = "tr") =>
+  new Date(ts).toLocaleString(language === "en" ? "en-US" : "tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // naive similarity for transparent memory (no vector DB): token overlap ratio.
 export const similarity = (a: string, b: string) => {
@@ -100,13 +107,14 @@ async function readJson(res: Response) {
 export const bridge = {
   readStore: async (): Promise<any> => {
     scrubLegacyBrowserStore();
-    const [storeResult, providerResult] = await Promise.all([
+    const [storeResult, providerResult, webSettings] = await Promise.all([
       fetch("/api/ustura/store").then(readJson),
       fetch("/api/ustura/providers").then(readJson),
+      fetch("/api/ustura/web-settings").then(readJson),
     ]);
     const store = storeResult?.store || {};
     const providers = (providerResult?.providers || []).map(normalizeProvider);
-    return { ...store, settings: { ...(store.settings || {}), providers } };
+    return { ...store, webSettings, settings: { ...(store.settings || {}), providers } };
   },
   writeStore: async (d: any): Promise<boolean> => {
     scrubLegacyBrowserStore();
@@ -129,4 +137,13 @@ export const bridge = {
     await Promise.all([readJson(storeRes), readJson(providerRes)]);
     return true;
   },
+  writeWebSettings: async (engine: WebEngine, geminiKey = "", deleteKey = false): Promise<WebSettings> => {
+    const res = await fetch("/api/ustura/web-settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ engine, geminiKey, deleteKey }),
+    });
+    return readJson(res);
+  },
 };
+import type { Language } from "./i18n";

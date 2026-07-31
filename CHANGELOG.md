@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## v0.6.0 — 2026-07-31
+
+### Dil
+- Ayarlar → Genel bölümüne **Türkçe / English** arayüz seçimi eklendi
+- Menüler, bildirimler, yardım metinleri ve yerleşik mod talimatları seçilen dile uyar
+- Kullanıcının sohbet ve özel persona metinleri çevrilmez
+
+### Web araması
+- Mesaj alanına resimli **web açık / kapalı** düğmesi eklendi
+- Anahtarsız ücretsiz arama ve ayrı anahtarlı Gemini Google Search arasında seçim eklendi
+- Gemini kotası/bağlantısı başarısız olduğunda ücretsiz motora tek mesajlık güvenli geri dönüş eklendi
+- Web tercihi ve Gemini web anahtarı çalışma klasöründeki gitignore'lu `web-api.txt` dosyasında tutulur; ayarlardan değiştirilebilir veya silinebilir
+- Bağlama en fazla 6 sonuç ve sonuç başına 700 karakter eklenir; tam sayfalar indirilmez
+
+### Sohbet ve maliyet
+- **Standart** artık gerçek talimatsız moddur; boş sistem/persona mesajı API'ye gönderilmez
+- Boş nihai yanıt döndüren modeller için düşünme kapalı otomatik tek tekrar eklendi
+- Model menüsüne sağlayıcı gruplarını koruyan arama eklendi
+- Son model yanıtını yeniden üretme eklendi
+- Kod bloklarına tek tıkla kopyalama eklendi
+- Her yanıtın ardından ek API isteği yapan güven skoru kaldırıldı
+
 ## v0.5.1 — 2026-07-29
 ### Depolama
 - Sohbetler artık **tek dev JSON değil**

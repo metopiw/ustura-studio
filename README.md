@@ -16,8 +16,9 @@ USTURA is a **local-first** AI chat app for Windows.
 - Gemini, NVIDIA NIM, Groq, OpenRouter, Cloudflare, Cerebras, and custom OpenAI-compatible providers  
 - **Side-by-side compare** (two models, one prompt)  
 - Personas, reasoning modes, thinking level  
-- Memory notebook, vision bridge, confidence score  
-- Turkish UI  
+- Memory notebook, vision bridge, response regeneration, code-block copy
+- Bounded web search: free keyless engine or Gemini Google Search
+- Turkish and English UI
 
 Author: **mertpivvo** · GitHub: [@metopiw](https://github.com/metopiw)
 
@@ -65,7 +66,8 @@ npm run build    # production build
 
 | What | Where |
 |------|--------|
-| API keys | local `api.txt` only |
+| Chat provider keys | local `api.txt` only |
+| Web preference / optional Gemini web key | local `web-api.txt` only |
 | Chats / memory | `sohbet gecmisi/sohbetler/{id}.json` + `meta.json` (local) |
 | On GitHub | source + UI assets only |
 
@@ -107,8 +109,9 @@ USTURA, Windows’ta çalışan **yerel** bir yapay zekâ sohbet arayüzüdür.
 - Gemini, NVIDIA NIM, Groq, OpenRouter, Cloudflare, Cerebras ve özel OpenAI-uyumlu servisler  
 - İki modeli **yan yana karşılaştırma**  
 - Persona, muhakeme modları, düşünme seviyesi  
-- Bellek defteri, görsel köprüsü, güven skoru  
-- Türkçe arayüz  
+- Bellek defteri, görsel köprüsü, yanıtı yeniden üretme, kod bloğu kopyalama
+- Sınırlı web araması: anahtarsız ücretsiz motor veya Gemini Google Search
+- Türkçe ve İngilizce arayüz
 
 Geliştirici: **mertpivvo** · GitHub: [@metopiw](https://github.com/metopiw)
 

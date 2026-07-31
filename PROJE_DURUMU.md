@@ -1,18 +1,17 @@
 # USTURA — Durum
 
-**Güncel:** 2026-07-27 · UI premium v0.4
+**Güncel:** 2026-07-31 · v0.6.0
 
 ## Ne çalışıyor
-- Yerel sohbet, sağlayıcılar, diff, bellek, persona, mod, thinking, vision köprüsü, güven skoru
+- Yerel sohbet, sağlayıcılar, diff, bellek, talimatsız Standart + özel persona, mod, thinking, vision köprüsü, sağlayıcı gruplu model arama, yanıtı yeniden üretme
+- Türkçe / İngilizce arayüz seçimi
+- Anahtarsız ücretsiz veya Gemini Google Search tabanlı, bağlamı sınırlı web araması
 - `ustura.bat` ile açılış
 - Build: yeşil
 
 ## Son iş
-Premium arayüz cilası:
-- `styles.css` baştan: yüzey katmanları, mat amber, soft chip, açık AI mesajı, yumuşak composer
-- Üst bar sadeleştirildi (bellek ikonu üstten çıkarıldı — solda/altta var)
-- Sol menü: ikonlu satırlar, “muhakeme çalışma alanı”
-- Sert border → inset yüzey farkı
+- v0.6.0: çift dil, web araması, talimatsız Standart, boş yanıt fallback'i
+- Model arama, yeniden üretme ve kod kopyalama
 
 ## Sırada (isteğe bağlı)
 - Canlı pencerede görsel QA (ustura.bat)
