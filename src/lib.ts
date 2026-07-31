@@ -18,6 +18,8 @@ export interface Msg {
   failed?: boolean;             // provider error / no answer
   image?: string;               // user-attached image (data URL, shown in bubble)
   imageDesc?: string;           // Gemini vision bridge output, sent to non-vision models
+  webQuery?: string;            // resolved search topic, never shown as a chat message
+  webContext?: string;          // bounded research cache for follow-up turns
 }
 export interface Persona { id: string; name: string; system: string; }
 export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";

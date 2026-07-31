@@ -41,16 +41,17 @@ src/styles.css   # tasarım
 ```
 
 ## Özellikler (koru)
-Persona (talimatsız Standart dahil), mod, karşılaştır (diff), sağlayıcı gruplu model arama, düşünme seviyesi, bellek, yanıtı yeniden üret, kod kopyalama, dondur, görsel köprüsü, SSE stop, sağlayıcı CRUD, Ctrl+K, modele göre context %, sınırlı web araması ve Türkçe/İngilizce arayüz.
+Persona (talimatsız Standart dahil), mod, karşılaştır (diff), sağlayıcı gruplu model arama, düşünme seviyesi, bellek, yanıtı yeniden üret, kod kopyalama, dondur, görsel köprüsü, SSE stop, sağlayıcı CRUD, Ctrl+K, modele göre context %, konuşma bağlamlı sınırlı web araması ve Türkçe/İngilizce arayüz.
 
 ## Dokunulmaz
 1. Sohbet anahtarları sadece `api.txt`, web tercihi/anahtarı sadece `web-api.txt` (localStorage yok)
-2. Disk köprüsü: `/api/ustura/store` + `/api/ustura/providers` + `/api/ustura/web-settings` + `/api/ustura/web-search`
+2. Disk köprüsü: `/api/ustura/store` + `/api/ustura/providers` + `/api/ustura/web-settings` + `/api/ustura/web`
 3. UI metinleri yalnızca Türkçe ve İngilizce; üçüncü dil ekleme
 4. Thinking fallback (desteklemezse parametresiz tekrar)
 5. `npm run build` yeşil
 6. Sohbetler: klasörde ayrı JSON (tek dev sohbetler.json'a geri dönme)
 7. Web bağlamı: en fazla 6 sonuç, sonuç başına 700 karakter; tam sayfa indirme veya sınırsız sonuç yok
+8. Web takip mesajları: “tekrar/devam/detay” ham sorgu yapılmaz; son `webContext` kullanılır. Yerel görevler aramayı atlayabilir
 
 ## UI
 - Çelik mavi vurgu; sahte marka logosu yasak

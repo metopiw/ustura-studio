@@ -10,7 +10,7 @@ export interface StreamCtx {
 // Build visible context (respect frozen messages).
 export function buildContext(personaSystem: string, modePrefix: string, msgs: Msg[], memoryText: string, webText = "", language: Language = "tr") {
   const webContext = webText
-    ? ui(language, "Bu tur için web aramasıyla alınmış güncel araştırma aşağıdadır. Güncel iddiaları buna dayandır ve verilen kaynak bağlantılarını yanıtın sonunda koru:\n", "Current web research for this turn is below. Ground current claims in it and keep the provided source links at the end of your response:\n") + webText
+    ? ui(language, "Bu tur için web aramasıyla alınmış güncel araştırma aşağıdadır. Güncel iddiaları buna dayandır. Yalnızca bağlantı listeleme; her önemli bulgu veya haber için başlık, özet ve tarihten güvenle çıkarılabilen olayı açıkla. Kaynakta olmayan ayrıntıyı uydurma ve verilen bağlantıları yanıtın sonunda koru:\n", "Current web research for this turn is below. Ground current claims in it. Do not merely list links: explain what happened for each important finding or story using only what can safely be derived from its title, summary, and date. Do not invent absent details, and keep the provided links at the end:\n") + webText
     : "";
   const sys = [personaSystem, modePrefix, memoryText ? ui(language, "Kullanıcı hakkında hatırladıkların:\n", "What you remember about the user:\n") + memoryText : "", webContext]
     .filter(Boolean).join("\n\n");
@@ -103,19 +103,32 @@ export async function stream(p: ProviderCfg, context: any[], ctx: StreamCtx, thi
 }
 
 // Non-Gemini providers receive one grounded Gemini research result as context.
-export async function researchWeb(query: string, language: Language = "tr"): Promise<{ text: string; engine: "free" | "gemini"; fallback?: boolean; warning?: string }> {
+export async function researchWeb(
+  query: string,
+  language: Language = "tr",
+  history: string[] = [],
+  cached?: { query: string; text: string },
+): Promise<{ text: string; engine: "free" | "gemini"; action: "search" | "reuse" | "skip"; query: string; fallback?: boolean; warning?: string }> {
   const res = await fetch("/api/ustura/web", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, language }),
+    body: JSON.stringify({
+      query,
+      language,
+      history: history.slice(-6).map((text) => String(text || "").slice(0, 500)),
+      cached: cached?.text ? { query: cached.query.slice(0, 300), text: cached.text.slice(0, 10_000) } : undefined,
+    }),
   });
   if (!res.ok) throw new Error(await errorText(res));
   const data = await res.json();
+  const action = data.action === "reuse" ? "reuse" : data.action === "skip" ? "skip" : "search";
   const text = String(data.text || "").trim();
-  if (!text) throw new Error(ui(language, "Web araştırması boş döndü.", "Web research returned no results."));
+  if (action !== "skip" && !text) throw new Error(ui(language, "Web araştırması boş döndü.", "Web research returned no results."));
   return {
     text,
     engine: data.engine === "gemini" ? "gemini" : "free",
+    action,
+    query: String(data.query || query).trim().slice(0, 300),
     fallback: data.fallback === true,
     warning: typeof data.warning === "string" ? data.warning : undefined,
   };

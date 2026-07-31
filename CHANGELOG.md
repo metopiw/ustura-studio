@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v0.6.1 — 2026-08-01
+
+### Web araması
+- Web açıkken son mesajı körlemesine arama kaldırıldı; yerel planlayıcı önce arama gerekip gerekmediğini ve gerçek konu sorgusunu belirler
+- “Tekrar dene”, “dediğimi yap”, “detaylandır” gibi takip mesajları yeni arama yapmak yerine aynı konunun sınırlı araştırma notunu kullanır
+- Selamlaşma, kod yazma ve çeviri gibi web gerektirmeyen görevlerde web açık kalsa bile arama yapılmaz
+- “Güncel web araması yap AI haberlerini getir” türü komutlar `yapay zeka AI haberleri` konusuna temizlenir; sonuçlar konu terimleriyle yeniden sıralanır
+- Haber sorgularında son yedi gün ve AI için Türkçe/İngilizce eş anlamlı sorgu genişletmesi eklendi
+- Modele yalnızca bağlantı vermek yerine başlık, özet ve tarihe dayanarak olayı açıklama talimatı eklendi
+
 ## v0.6.0 — 2026-07-31
 
 ### Dil
