@@ -60,6 +60,7 @@ function guessSource(name?: string, model?: string, providers?: ProviderCfg[]): 
   if (/gemini|google/.test(s)) return "gemini";
   if (/groq/.test(s)) return "groq";
   if (/openrouter/.test(s)) return "openrouter";
+  if (/github(?: models)?/.test(s)) return "github";
   if (/cloudflare|@cf\//.test(s)) return "cloudflare";
   if (/cerebras/.test(s)) return "cerebras";
   return "unknown";
@@ -189,12 +190,11 @@ function ModelSwitch({ onSettings }: { onSettings: (s: SettingsSection) => void 
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<Record<string, { id: string; label: string }[]>>({});
   const [loading, setLoading] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) { setSearchOpen(false); setQuery(""); return; }
+    if (!open) { setQuery(""); return; }
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", h);
@@ -256,29 +256,20 @@ function ModelSwitch({ onSettings }: { onSettings: (s: SettingsSection) => void 
       </button>
       {open && (
         <div className="menu wide model-menu">
-          <div className={"ms-search" + (searchOpen ? " open" : "")}>
-            {searchOpen && (
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("Model veya sağlayıcı ara…", "Search models or providers…")}
-                aria-label={t("Model veya sağlayıcı ara", "Search models or providers")}
-              />
-            )}
-            <button
-              className="ms-search-toggle"
-              onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQuery(""); }}
-              title={searchOpen ? t("Aramayı kapat", "Close search") : t("Model ara", "Search models")}
-              aria-label={searchOpen ? t("Aramayı kapat", "Close search") : t("Model ara", "Search models")}
-            >
-              {searchOpen ? "✕" : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
-                  <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.8" />
-                  <path d="m15.5 15.5 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                </svg>
-              )}
-            </button>
+          <div className="ms-search open">
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("Model veya sağlayıcı ara…", "Search models or providers…")}
+              aria-label={t("Model veya sağlayıcı ara", "Search models or providers")}
+            />
+            <span className="ms-search-icon" aria-hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                <path d="m15.5 15.5 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </span>
           </div>
           {usable.length === 0 && (
             <button className="mi link" onClick={() => { setOpen(false); onSettings("providers"); }}>

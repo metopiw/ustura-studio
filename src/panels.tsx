@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { diffLines } from "diff";
 import { useStore } from "./store";
-import { uid, fmtDate, MODES, MODE_NORMAL_DESC, MODE_NORMAL_DESC_EN, modeDesc, modeLabel, type ProviderCfg, type ProviderSource, type Persona, type MemItem } from "./lib";
+import { uid, fmtDate, MODES, MODE_NORMAL_DESC, MODE_NORMAL_DESC_EN, modeDesc, modeLabel, type ProviderCfg, type ProviderSource, type Persona, type MemItem, type WebSearchProviderId } from "./lib";
 import { ui } from "./i18n";
 
 export type SettingsSection = "providers" | "web" | "general" | "personas" | "help";
@@ -198,6 +198,13 @@ export const PRESETS: Record<ProviderSource, ProviderPreset> = {
       { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 26B — ücretsiz · 262K bağlam", ctx: 262144 },
     ],
   },
+  github: {
+    label: "GitHub Models", kind: "openai", baseUrl: "https://models.github.ai/inference", defaultModel: "openai/gpt-4.1",
+    keyHint: "GitHub kişisel erişim anahtarı (PAT) gerekir; anahtarda Models: read izni açık olmalıdır",
+    models: [
+      { id: "openai/gpt-4.1", label: "GPT-4.1 — GitHub Models hızlı başlangıç modeli" },
+    ],
+  },
   cloudflare: {
     label: "Cloudflare", kind: "openai",
     baseUrl: "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
@@ -242,7 +249,7 @@ export const PRESETS: Record<ProviderSource, ProviderPreset> = {
 };
 
 const SOURCE_BADGE: Record<ProviderSource, string> = {
-  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
+  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", github: "GitHub Models", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
 };
 
 const KEY_HINT_EN: Record<ProviderSource, string> = {
@@ -250,6 +257,7 @@ const KEY_HINT_EN: Record<ProviderSource, string> = {
   nvidia: "Get a free key from build.nvidia.com",
   groq: "Get a free key from console.groq.com",
   openrouter: "Get a key from openrouter.ai; :free models are free",
+  github: "A GitHub personal access token (PAT) with Models: read permission is required.",
   cloudflare: "Use an API Token for Workers AI and put ACCOUNT_ID in the Base URL.",
   cerebras: "cloud.cerebras.ai — free tier, no card required; catalog may change.",
   custom: "Any OpenAI /chat/completions-compatible service; Base URL is required.",
@@ -440,21 +448,32 @@ function ProvidersSection() {
    Settings — Web search section
    ============================================================ */
 function WebSection() {
-  const { webEngine, webHasGeminiKey, webSettingsFile, configureWeb } = useStore();
+  const { webProvider, webHasKeys, webSupportedProviders, webSettingsFile, configureWeb } = useStore();
   const { t } = useUi();
+  const [selected, setSelected] = useState<WebSearchProviderId>(webProvider);
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const apply = async (engine: "free" | "gemini", deleteKey = false) => {
-    if (engine === "gemini" && !key.trim() && !webHasGeminiKey) {
-      setError(t("Gemini Google Search için API anahtarı girin.", "Enter an API key for Gemini Google Search."));
+  useEffect(() => setSelected(webProvider), [webProvider]);
+
+  const providerName = webSupportedProviders.find((provider) => provider.id === selected)?.name || selected;
+  const descriptions: Record<WebSearchProviderId, string> = {
+    google: t("Gemini Google grounding ile güncel, kaynaklı araştırma notu üretir.", "Uses Gemini Google grounding to produce a current, sourced research note."),
+    tavily: t("LLM kullanımı için sıralanmış başlık, bağlantı ve kısa içerik döndürür.", "Returns ranked titles, links, and concise content designed for LLM use."),
+    brave: t("Brave'in bağımsız web indeksinden başlık, bağlantı ve özet döndürür.", "Returns titles, links, and snippets from Brave's independent web index."),
+  };
+
+  const apply = async (provider: WebSearchProviderId = selected, deleteKey = false) => {
+    if (!deleteKey && !key.trim() && !webHasKeys[provider]) {
+      setError(t(`${providerName} için API anahtarı girin.`, `Enter an API key for ${providerName}.`));
       return;
     }
     setSaving(true); setError("");
     try {
-      await configureWeb(engine, key.trim(), deleteKey);
+      await configureWeb(provider, key.trim(), deleteKey);
+      setSelected(provider);
       setKey("");
       setConfirmDelete(false);
     } catch (e: any) {
@@ -466,37 +485,47 @@ function WebSection() {
     <div className="set-sec">
       <h2>{t("Web araması", "Web search")}</h2>
       <p className="sec-desc">
-        {t("Mesaj alanındaki web düğmesi açıkken kullanılacak motoru seçin. Aynı anda yalnızca seçili motor çalışır. Gemini kotası veya bağlantısı başarısız olursa o mesaj için ücretsiz motor yedek olarak devreye girer.", "Choose the engine used when the web button in the composer is on. Only the selected engine runs. If Gemini's quota or connection fails, the free engine is used as a fallback for that message.")}
+        {t("Mesaj alanındaki web düğmesi açıkken kullanılacak API sağlayıcısını seçin. Yalnızca seçili sağlayıcı çalışır; hata veya kota durumunda izinsiz başka servise geçilmez.", "Choose the API provider used when the web button is on. Only the selected provider runs; errors or quota limits never trigger an unapproved fallback.")}
       </p>
 
+      <div className="web-supported">
+        <span>{t("Desteklenen Search API'leri", "Supported Search APIs")}</span>
+        <b>{webSupportedProviders.map((provider) => provider.name).join(" · ")}</b>
+      </div>
+
       <div className="web-engine-grid">
-        <button className={"web-engine-card" + (webEngine === "free" ? " active" : "")} onClick={() => void apply("free")} disabled={saving}>
-          <span className="web-engine-title">{t("Ücretsiz · API anahtarsız", "Free · no API key")}</span>
-          <span>{t("Arama sonucundan en fazla 6 başlık, kısa özet ve kaynak bağlantısı alınır. Sayfaların tamamı indirilmez.", "Reads at most 6 titles, short summaries, and source links. Full pages are never downloaded.")}</span>
-          <b>{webEngine === "free" ? t("Kullanımda", "Active") : t("Bunu kullan", "Use this")}</b>
-        </button>
-        <button className={"web-engine-card" + (webEngine === "gemini" ? " active" : "")} onClick={() => void apply("gemini")} disabled={saving || (!webHasGeminiKey && !key.trim())}>
-          <span className="web-engine-title">Gemini · Google Search</span>
-          <span>{t("Google grounding kullanır. Web anahtarı sohbet sağlayıcılarından ayrıdır ve kota tüketebilir.", "Uses Google grounding. The web key is separate from chat providers and may consume quota.")}</span>
-          <b>{webEngine === "gemini" ? t("Kullanımda", "Active") : t("Bunu kullan", "Use this")}</b>
-        </button>
+        {webSupportedProviders.map((provider) => (
+          <button
+            key={provider.id}
+            className={"web-engine-card" + (webProvider === provider.id ? " active" : selected === provider.id ? " selected" : "")}
+            onClick={() => {
+              setSelected(provider.id); setKey(""); setError(""); setConfirmDelete(false);
+              if (webHasKeys[provider.id]) void apply(provider.id);
+            }}
+            disabled={saving}
+          >
+            <span className="web-engine-title">{provider.name}</span>
+            <span>{descriptions[provider.id]}</span>
+            <b>{webProvider === provider.id ? t("Kullanımda", "Active") : webHasKeys[provider.id] ? t("Kayıtlı · kullan", "Saved · use") : t("Anahtar gerekli", "Key required")}</b>
+          </button>
+        ))}
       </div>
 
       <div className="set-card web-key-card">
-        <h3>{t("Gemini web API anahtarı", "Gemini web API key")}</h3>
-        <p>{webHasGeminiKey ? t("Kayıtlı bir web anahtarı var. Aşağıya yenisini yazıp kaydederek değiştirebilirsiniz.", "A web key is stored. Enter and save a new one below to replace it.") : t("Henüz ayrı bir Gemini web anahtarı kaydedilmemiş.", "No separate Gemini web key has been saved yet.")}</p>
+        <h3>{providerName} API</h3>
+        <p>{webHasKeys[selected] ? t("Bu sağlayıcı için kayıtlı bir anahtar var. Yenisini yazarak değiştirebilirsiniz.", "A key is stored for this provider. Enter a new one to replace it.") : t("Bu sağlayıcı için henüz API anahtarı kaydedilmemiş.", "No API key is stored for this provider yet.")}</p>
         <label className="fld">
           <span className="fld-l">{t("API anahtarı", "API key")}</span>
-          <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={webHasGeminiKey ? t("Yeni anahtar (değiştirmeyecekseniz boş bırakın)", "New key (leave blank to keep the current one)") : t("Gemini API anahtarını yapıştırın", "Paste the Gemini API key")} />
+          <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={webHasKeys[selected] ? t("Yeni anahtar (değiştirmeyecekseniz boş bırakın)", "New key (leave blank to keep the current one)") : t(`${providerName} API anahtarını yapıştırın`, `Paste the ${providerName} API key`)} />
           <span className="fld-h">{t("Yalnızca web-api.txt dosyasına yazılır; arayüzde tekrar gösterilmez.", "Written only to web-api.txt and never shown again in the interface.")}</span>
         </label>
         <div className="pf-actions">
-          <button className="btn primary" onClick={() => void apply("gemini")} disabled={saving || (!key.trim() && !webHasGeminiKey)}>
-            {saving ? t("Kaydediliyor…", "Saving…") : webHasGeminiKey ? t("Kaydet ve Gemini'yi kullan", "Save and use Gemini") : t("Anahtarı kaydet ve kullan", "Save key and use")}
+          <button className="btn primary" onClick={() => void apply()} disabled={saving || (!key.trim() && !webHasKeys[selected])}>
+            {saving ? t("Kaydediliyor…", "Saving…") : webHasKeys[selected] ? t("Kaydet ve kullan", "Save and use") : t("Anahtarı kaydet ve kullan", "Save key and use")}
           </button>
-          {webHasGeminiKey && (confirmDelete ? (
+          {webHasKeys[selected] && (confirmDelete ? (
             <>
-              <button className="btn danger" onClick={() => void apply("free", true)} disabled={saving}>{t("Evet, anahtarı sil", "Yes, delete key")}</button>
+              <button className="btn danger" onClick={() => void apply(selected, true)} disabled={saving}>{t("Evet, anahtarı sil", "Yes, delete key")}</button>
               <button className="btn ghost" onClick={() => setConfirmDelete(false)} disabled={saving}>{t("Vazgeç", "Cancel")}</button>
             </>
           ) : <button className="btn ghost danger-t" onClick={() => setConfirmDelete(true)}>{t("Anahtarı tamamen sil", "Delete key completely")}</button>)}
@@ -507,9 +536,9 @@ function WebSection() {
       <div className="set-card">
         <h3>{t("Dosya ve bağlam sınırı", "File and context limits")}</h3>
         <p className="paths">
-          <span>🔑 {t("Web tercihi ve anahtarı", "Web preference and key")} → <code>{webSettingsFile}</code></span>
-          <span>🛡 {t("Ücretsiz arama: en fazla 6 sonuç, sonuç başına en fazla 700 karakter özet, toplam yaklaşık 10.000 karakterin altında.", "Free search: at most 6 results, up to 700 summary characters each, under roughly 10,000 characters total.")}</span>
-          <span>{t("Hiçbir mod yüzlerce sayfayı veya sayfaların tam metnini sohbet bağlamına eklemez.", "No mode adds hundreds of pages or full page text to the chat context.")}</span>
+          <span>🔑 {t("Web tercihi ve sağlayıcı anahtarları", "Web preference and provider keys")} → <code>{webSettingsFile}</code></span>
+          <span>🛡 {t("Tek arama isteği, en fazla 6 normalize sonuç ve toplam en fazla 10.000 karakter web bağlamı.", "One search request, at most 6 normalized results, and at most 10,000 characters of web context.")}</span>
+          <span>{t("Tam sayfalar otomatik olarak eklenmez. Reader/Extract sağlayıcıları Search sağlayıcılarından ayrı çalışacaktır.", "Full pages are never added automatically. Reader/Extract providers remain separate from Search providers.")}</span>
         </p>
       </div>
     </div>
@@ -573,7 +602,7 @@ function GeneralSection() {
             <h3>{t("Verileriniz nerede?", "Where is your data?")}</h3>
             <p className="paths">
               <span>🔑 {t("API anahtarları", "API keys")} → <code>api.txt</code></span>
-              <span>🌐 {t("Web motoru ve ayrı web anahtarı", "Web engine and separate web key")} → <code>web-api.txt</code></span>
+              <span>🌐 {t("Web sağlayıcısı ve ayrı API anahtarları", "Web provider and separate API keys")} → <code>web-api.txt</code></span>
               <span>💬 {t("Sohbetler, bellek ve ayarlar", "Chats, memory and settings")} → <code>sohbet gecmisi\</code></span>
               <span>{t("Bu dosyalar ustura.bat ile aynı klasördedir. Tarayıcı depolaması kullanılmaz; uygulama ayrı bir pencerede çalışır.", "These files sit beside ustura.bat. Browser storage is not used; the app runs in a separate window.")}</span>
             </p>
@@ -663,7 +692,7 @@ function PersonasSection() {
 function HelpSection() {
   const { language, t } = useUi();
   const itemsTr: { t: string; d: string }[] = [
-    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
+    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
     { t: "Persona", d: "Modelin kimliği ve üslubu. Her sohbet kendi personasını taşır; üst bardan değiştirebilirsiniz." },
     { t: "Mod", d: "Yanıtın düşünme kalıbı: Şüpheci kanıt ister, Çelik-adam karşı görüşü en güçlü haliyle kurar, Şeytanın avukatı karşı argüman üretir, İlk prensip kökten türetir, Özet kısa keser. Normal modda ek talimat yoktur." },
     { t: "Karşılaştırma (diff)", d: "Açıkken sorunuz iki sağlayıcıya birden gider. İki yanıt yan yana akar; 'Satır farkını göster' ile farklılıkları renkli görürsünüz." },
@@ -677,7 +706,7 @@ function HelpSection() {
     { t: "Seçili metni yeniden yazma", d: "Sohbet alanında bir metni fareyle seçin; çıkan menüden daha teknik, daha kısa veya örnekli yazım isteyin." },
   ];
   const itemsEn: { t: string; d: string }[] = [
-    { t: "Provider and model", d: "The service that answers your prompts (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras, or custom). The active provider appears in the top bar." },
+    { t: "Provider and model", d: "The service that answers your prompts (Gemini, NVIDIA, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras, or custom). The active provider appears in the top bar." },
     { t: "Persona", d: "The model's identity and tone. Each chat carries its own persona and you can change it from the top bar." },
     { t: "Mode", d: "An optional reasoning pattern: Skeptic asks for evidence, Steelman strengthens the opposing view, Devil's advocate argues against assumptions, First principles derives from fundamentals, and Summary stays concise. Normal adds no instruction." },
     { t: "Compare (diff)", d: "When enabled, your prompt goes to two providers. Both responses stream side by side and line differences can be highlighted." },

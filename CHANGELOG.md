@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## Sonraki sürüm
+
+### Model seçimi ve sağlayıcılar
+- Model menüsü açılır açılmaz üstteki boş alan doğrudan arama kutusudur; büyütece ayrıca basmak gerekmez
+- GitHub Models hazır sohbet sağlayıcısı eklendi; PAT ile inference ve güncel model kataloğu desteklenir
+
+### Web provider mimarisi
+- API'siz Bing/Google News RSS araması ve otomatik fallback tamamen kaldırıldı
+- Ortak `WebSearchProvider`, `SearchRequest`, `SearchResult` ve bağımsız Reader/Extract sözleşmeleri eklendi
+- Provider seçimi registry üzerinden yapılır; Google Search, Tavily ve Brave adapterları ayrı dosyalardadır
+- Timeout, `AbortController`, eksik anahtar, kimlik doğrulama, kota/rate-limit ve servis hataları ortak hata tiplerine taşındı
+- Eski Gemini web anahtarı kaybolmadan Google Search adapter anahtarına otomatik migrate edilir
+- Son altı mesajı sorguya katma kaldırıldı; yalnızca mevcut mesaj ve en fazla iki ilişkili önceki mesaj değerlendirilir
+- Takip turlarında 10.000 karakterlik araştırmanın tamamı tekrar basılmaz; kaynakları koruyan en fazla 6.000 karakterlik görünüm kullanılır
+- Tek aramada en fazla 6 normalize sonuç, yinelenen URL/başlık temizliği ve toplam 10.000 karakter web bağlamı korunur
+- Ayarlar ekranı desteklenen Search API'lerini açıkça gösterir ve her sağlayıcının anahtarı ayrı kaydedilip silinebilir
+
 ## v0.6.1 — 2026-08-01
 
 ### Web araması

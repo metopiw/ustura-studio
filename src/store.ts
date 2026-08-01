@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { uid, MODES, THINKING, similarity, bridge, modePrefix as localizedModePrefix, thinkingDesc, thinkingLabel, type Msg, type Persona, type ProviderCfg, type MemItem, type Mode, type ProviderSource, type ToastItem, type ThinkingLevel, type WebEngine } from "./lib";
+import { uid, MODES, THINKING, similarity, bridge, modePrefix as localizedModePrefix, thinkingDesc, thinkingLabel, type Msg, type Persona, type ProviderCfg, type MemItem, type Mode, type ProviderSource, type ToastItem, type ThinkingLevel, type WebProviderInfo, type WebSearchProviderId } from "./lib";
 import { ui, type Language } from "./i18n";
 import { buildContext, stream, describeImage, researchWeb } from "./providers";
 
@@ -9,7 +9,7 @@ interface State {
   convs: Conv[]; active: string;
   personas: Persona[]; providers: ProviderCfg[]; activeProvider: string;
   memory: MemItem[]; mode: Mode; diffOn: boolean; diffProviderId: string; webOn: boolean;
-  webEngine: WebEngine; webHasGeminiKey: boolean; webSettingsFile: string;
+  webProvider: WebSearchProviderId; webHasKeys: Record<WebSearchProviderId, boolean>; webSupportedProviders: WebProviderInfo[]; webSettingsFile: string;
   language: Language;
   streaming: boolean; thinking: ThinkingLevel;
   palette: boolean; memPanel: boolean; toasts: ToastItem[];
@@ -27,7 +27,7 @@ interface State {
   setThinking: (t: ThinkingLevel) => void;
   setWebOn: (on: boolean) => void;
   setLanguage: (language: Language) => void;
-  configureWeb: (engine: WebEngine, geminiKey?: string, deleteKey?: boolean) => Promise<void>;
+  configureWeb: (provider: WebSearchProviderId, apiKey?: string, deleteKey?: boolean) => Promise<void>;
   togglePalette: () => void;
   toggleMem: () => void;
   addMemory: (t: string) => void;
@@ -75,7 +75,7 @@ function normalizePersonas(raw: any): { personas: Persona[]; legacyStandardIds: 
 let activeCtrl: AbortController | null = null;
 
 function inferProvider(p: any): ProviderCfg {
-  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
+  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("models.github.ai") ? "github" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
   return {
     id: p?.id || uid(),
     name: p?.name || provider,
@@ -93,7 +93,7 @@ const freshConv = (language: Language = "tr"): Conv => ({ id: uid(), title: ui(l
 export const useStore = create<State>((set, get) => ({
   convs: [], active: "", personas: DEFAULT_PERSONAS, providers: [], activeProvider: "",
   memory: [], mode: "normal", diffOn: false, diffProviderId: "", thinking: "medium", webOn: false,
-  webEngine: "free", webHasGeminiKey: false, webSettingsFile: "web-api.txt",
+  webProvider: "google", webHasKeys: { google: false, tavily: false, brave: false }, webSupportedProviders: [], webSettingsFile: "web-api.txt",
   language: "tr",
   streaming: false, palette: false, memPanel: false, toasts: [],
 
@@ -117,8 +117,13 @@ export const useStore = create<State>((set, get) => ({
       diffProviderId: typeof s.diffProviderId === "string" ? s.diffProviderId : "",
       thinking: THINKING.some((t) => t.id === s.thinking) ? s.thinking : "medium",
       webOn: Boolean(s.webOn),
-      webEngine: data.webSettings?.engine === "gemini" ? "gemini" : "free",
-      webHasGeminiKey: Boolean(data.webSettings?.hasGeminiKey),
+      webProvider: ["google", "tavily", "brave"].includes(data.webSettings?.provider) ? data.webSettings.provider : "google",
+      webHasKeys: {
+        google: Boolean(data.webSettings?.hasKeys?.google),
+        tavily: Boolean(data.webSettings?.hasKeys?.tavily),
+        brave: Boolean(data.webSettings?.hasKeys?.brave),
+      },
+      webSupportedProviders: Array.isArray(data.webSettings?.supportedProviders) ? data.webSettings.supportedProviders : [],
       webSettingsFile: String(data.webSettings?.file || "web-api.txt"),
       language,
     });
@@ -183,21 +188,24 @@ export const useStore = create<State>((set, get) => ({
   },
   setWebOn: (on) => {
     set({ webOn: on });
-    get().toast(on ? ui(get().language, "Web açık: gerektiğinde Google Search kullanılacak.", "Web is on: search will be used when needed.") : ui(get().language, "Web kapalı: internete arama isteği gönderilmeyecek.", "Web is off: no search request will be sent."));
+    const name = get().webSupportedProviders.find((provider) => provider.id === get().webProvider)?.name || get().webProvider;
+    get().toast(on ? ui(get().language, `Web açık: gerektiğinde ${name} kullanılacak.`, `Web is on: ${name} will be used when needed.`) : ui(get().language, "Web kapalı: internete arama isteği gönderilmeyecek.", "Web is off: no search request will be sent."));
     queueMicrotask(() => void get().persist());
   },
   setLanguage: (language) => {
     set({ language });
     queueMicrotask(() => void get().persist());
   },
-  configureWeb: async (engine, geminiKey = "", deleteKey = false) => {
-    const result = await bridge.writeWebSettings(engine, geminiKey, deleteKey);
+  configureWeb: async (provider, apiKey = "", deleteKey = false) => {
+    const result = await bridge.writeWebSettings(provider, apiKey, deleteKey);
     set({
-      webEngine: result.engine === "gemini" ? "gemini" : "free",
-      webHasGeminiKey: Boolean(result.hasGeminiKey),
+      webProvider: result.provider,
+      webHasKeys: result.hasKeys,
+      webSupportedProviders: result.supportedProviders,
       webSettingsFile: String(result.file || "web-api.txt"),
     });
-    get().toast(deleteKey ? ui(get().language, "Gemini web anahtarı silindi; ücretsiz arama etkin.", "Gemini web key deleted; free search is active.") : result.engine === "gemini" ? ui(get().language, "Gemini Google Search etkin.", "Gemini Google Search is active.") : ui(get().language, "Anahtarsız ücretsiz web araması etkin.", "Keyless free web search is active."));
+    const name = result.supportedProviders.find((item) => item.id === result.provider)?.name || result.provider;
+    get().toast(deleteKey ? ui(get().language, `${name} API anahtarı silindi.`, `${name} API key deleted.`) : ui(get().language, `${name} web araması etkin.`, `${name} web search is active.`));
   },
   togglePalette: () => set((s) => ({ palette: !s.palette })),
   toggleMem: () => set((s) => ({ memPanel: !s.memPanel })),
@@ -365,11 +373,20 @@ export const useStore = create<State>((set, get) => ({
       get().toast(ui(st.language, "Web ihtiyacı değerlendiriliyor…", "Checking whether web research is needed…"));
       try {
         const cachedMsg = [...conv.msgs].reverse().find((m) => m.role === "user" && !m.frozen && m.webContext);
-        const history = conv.msgs.filter((m) => m.role === "user" && !m.frozen).slice(-6).map((m) => m.text);
+        const currentTopic = content || userMsg.imageDesc || ui(st.language, "Görseldeki konu hakkında güncel bilgi bul.", "Find current information about the subject in the image.");
+        const priorUserMessages = conv.msgs.filter((m) => m.role === "user" && !m.frozen && m.text.trim());
+        const relatedMessages = priorUserMessages
+          .map((m, index) => ({ text: m.text, score: similarity(currentTopic, m.text), index }))
+          .filter((item) => item.score > 0.12)
+          .sort((a, b) => b.score - a.score || b.index - a.index)
+          .slice(0, 2)
+          .map((item) => item.text);
+        const refersBack = /\b(bu|bunu|bunun|bunlar|şu|şunu|şunun|o|onu|onun|aynı|önceki|devam|tekrar|this|that|these|those|same|previous|continue|again)\b/i.test(currentTopic);
+        if (!relatedMessages.length && refersBack && priorUserMessages.length) relatedMessages.push(priorUserMessages[priorUserMessages.length - 1].text);
         const research = await researchWeb(
-          content || userMsg.imageDesc || ui(st.language, "Görseldeki konu hakkında güncel bilgi bul.", "Find current information about the subject in the image."),
+          currentTopic,
           st.language,
-          history,
+          relatedMessages,
           cachedMsg?.webContext ? { query: cachedMsg.webQuery || cachedMsg.text, text: cachedMsg.webContext } : undefined,
         );
         webContext = research.text;
@@ -380,7 +397,6 @@ export const useStore = create<State>((set, get) => ({
         }
         if (research.action === "reuse") get().toast(ui(st.language, "Aynı konu için önceki web araştırması kullanılıyor.", "Reusing the previous web research for this topic."));
         else if (research.action === "search") get().toast(ui(st.language, "Web arandı: ", "Web searched: ") + research.query);
-        if (research.fallback) get().toast(ui(st.language, "Gemini web araması kullanılamadı; ücretsiz aramaya geçildi.", "Gemini web search was unavailable; switched to free search."));
       } catch (e: any) {
         set({ streaming: false });
         fail(ui(st.language, "Web araması yapılamadı: ", "Web search failed: ") + (e?.message || e));

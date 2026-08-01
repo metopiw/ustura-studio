@@ -22,9 +22,15 @@ export interface Msg {
   webContext?: string;          // bounded research cache for follow-up turns
 }
 export interface Persona { id: string; name: string; system: string; }
-export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
-export type WebEngine = "free" | "gemini";
-export interface WebSettings { engine: WebEngine; hasGeminiKey: boolean; file: string; }
+export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "github" | "cloudflare" | "cerebras" | "custom";
+export type WebSearchProviderId = "google" | "tavily" | "brave";
+export interface WebProviderInfo { id: WebSearchProviderId; name: string; }
+export interface WebSettings {
+  provider: WebSearchProviderId;
+  hasKeys: Record<WebSearchProviderId, boolean>;
+  supportedProviders: WebProviderInfo[];
+  file: string;
+}
 export interface ProviderCfg {
   id: string;
   name: string;
@@ -83,7 +89,7 @@ export const similarity = (a: string, b: string) => {
 
 const LEGACY_KEY = "ustura.v1";
 const normalizeProvider = (p: any): ProviderCfg => {
-  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
+  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("models.github.ai") ? "github" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
   return {
     id: p?.id || uid(),
     name: p?.name || provider,
@@ -139,11 +145,11 @@ export const bridge = {
     await Promise.all([readJson(storeRes), readJson(providerRes)]);
     return true;
   },
-  writeWebSettings: async (engine: WebEngine, geminiKey = "", deleteKey = false): Promise<WebSettings> => {
+  writeWebSettings: async (provider: WebSearchProviderId, apiKey = "", deleteKey = false): Promise<WebSettings> => {
     const res = await fetch("/api/ustura/web-settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ engine, geminiKey, deleteKey }),
+      body: JSON.stringify({ provider, apiKey, deleteKey }),
     });
     return readJson(res);
   },
