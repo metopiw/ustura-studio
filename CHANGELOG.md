@@ -1,10 +1,10 @@
 # CHANGELOG
 
-## Sonraki sürüm
+## v0.7.0 — 2026-08-01
 
 ### Model seçimi ve sağlayıcılar
 - Model menüsü açılır açılmaz üstteki boş alan doğrudan arama kutusudur; büyütece ayrıca basmak gerekmez
-- GitHub Models hazır sohbet sağlayıcısı eklendi; PAT ile inference ve güncel model kataloğu desteklenir
+- 30 Temmuz 2026'da tamamen kapatılan GitHub Models sağlayıcısı ve API kodu kaldırıldı; eski kayıtlar arayüzde gösterilmez
 
 ### Web provider mimarisi
 - API'siz Bing/Google News RSS araması ve otomatik fallback tamamen kaldırıldı

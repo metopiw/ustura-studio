@@ -198,13 +198,6 @@ export const PRESETS: Record<ProviderSource, ProviderPreset> = {
       { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 26B — ücretsiz · 262K bağlam", ctx: 262144 },
     ],
   },
-  github: {
-    label: "GitHub Models", kind: "openai", baseUrl: "https://models.github.ai/inference", defaultModel: "openai/gpt-4.1",
-    keyHint: "GitHub kişisel erişim anahtarı (PAT) gerekir; anahtarda Models: read izni açık olmalıdır",
-    models: [
-      { id: "openai/gpt-4.1", label: "GPT-4.1 — GitHub Models hızlı başlangıç modeli" },
-    ],
-  },
   cloudflare: {
     label: "Cloudflare", kind: "openai",
     baseUrl: "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
@@ -249,7 +242,7 @@ export const PRESETS: Record<ProviderSource, ProviderPreset> = {
 };
 
 const SOURCE_BADGE: Record<ProviderSource, string> = {
-  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", github: "GitHub Models", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
+  gemini: "Gemini", nvidia: "NVIDIA", openrouter: "OpenRouter", groq: "Groq", cloudflare: "Cloudflare", cerebras: "Cerebras", custom: "Özel",
 };
 
 const KEY_HINT_EN: Record<ProviderSource, string> = {
@@ -257,7 +250,6 @@ const KEY_HINT_EN: Record<ProviderSource, string> = {
   nvidia: "Get a free key from build.nvidia.com",
   groq: "Get a free key from console.groq.com",
   openrouter: "Get a key from openrouter.ai; :free models are free",
-  github: "A GitHub personal access token (PAT) with Models: read permission is required.",
   cloudflare: "Use an API Token for Workers AI and put ACCOUNT_ID in the Base URL.",
   cerebras: "cloud.cerebras.ai — free tier, no card required; catalog may change.",
   custom: "Any OpenAI /chat/completions-compatible service; Base URL is required.",
@@ -692,7 +684,7 @@ function PersonasSection() {
 function HelpSection() {
   const { language, t } = useUi();
   const itemsTr: { t: string; d: string }[] = [
-    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
+    { t: "Sağlayıcı ve model", d: "Sorularınızı yanıtlayan servis (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras veya özel). Aktif sağlayıcı üst barda görünür; tıklayınca bu ayarlar açılır." },
     { t: "Persona", d: "Modelin kimliği ve üslubu. Her sohbet kendi personasını taşır; üst bardan değiştirebilirsiniz." },
     { t: "Mod", d: "Yanıtın düşünme kalıbı: Şüpheci kanıt ister, Çelik-adam karşı görüşü en güçlü haliyle kurar, Şeytanın avukatı karşı argüman üretir, İlk prensip kökten türetir, Özet kısa keser. Normal modda ek talimat yoktur." },
     { t: "Karşılaştırma (diff)", d: "Açıkken sorunuz iki sağlayıcıya birden gider. İki yanıt yan yana akar; 'Satır farkını göster' ile farklılıkları renkli görürsünüz." },
@@ -706,7 +698,7 @@ function HelpSection() {
     { t: "Seçili metni yeniden yazma", d: "Sohbet alanında bir metni fareyle seçin; çıkan menüden daha teknik, daha kısa veya örnekli yazım isteyin." },
   ];
   const itemsEn: { t: string; d: string }[] = [
-    { t: "Provider and model", d: "The service that answers your prompts (Gemini, NVIDIA, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras, or custom). The active provider appears in the top bar." },
+    { t: "Provider and model", d: "The service that answers your prompts (Gemini, NVIDIA, Groq, OpenRouter, Cloudflare, Cerebras, or custom). The active provider appears in the top bar." },
     { t: "Persona", d: "The model's identity and tone. Each chat carries its own persona and you can change it from the top bar." },
     { t: "Mode", d: "An optional reasoning pattern: Skeptic asks for evidence, Steelman strengthens the opposing view, Devil's advocate argues against assumptions, First principles derives from fundamentals, and Summary stays concise. Normal adds no instruction." },
     { t: "Compare (diff)", d: "When enabled, your prompt goes to two providers. Both responses stream side by side and line differences can be highlighted." },
@@ -791,7 +783,7 @@ export function Settings({ section, onClose }: { section: SettingsSection; onClo
             </button>
           ))}
           <div className="set-nav-foot">
-            <span>USTURA v0.6.1</span>
+            <span>USTURA v0.7.0</span>
             <span>{t("yerel", "local")} · MIT</span>
           </div>
         </nav>

@@ -22,7 +22,7 @@ export interface Msg {
   webContext?: string;          // bounded research cache for follow-up turns
 }
 export interface Persona { id: string; name: string; system: string; }
-export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "github" | "cloudflare" | "cerebras" | "custom";
+export type ProviderSource = "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
 export type WebSearchProviderId = "google" | "tavily" | "brave";
 export interface WebProviderInfo { id: WebSearchProviderId; name: string; }
 export interface WebSettings {
@@ -89,7 +89,8 @@ export const similarity = (a: string, b: string) => {
 
 const LEGACY_KEY = "ustura.v1";
 const normalizeProvider = (p: any): ProviderCfg => {
-  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("models.github.ai") ? "github" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
+  const known: ProviderSource[] = ["gemini", "nvidia", "openrouter", "groq", "cloudflare", "cerebras", "custom"];
+  const provider: ProviderSource = known.includes(p?.provider) ? p.provider : (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
   return {
     id: p?.id || uid(),
     name: p?.name || provider,

@@ -13,7 +13,7 @@ Your data stays on your machine. API keys never go to the cloud.
 
 USTURA is a **local-first** AI chat app for Windows.
 
-- Gemini, NVIDIA NIM, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras, and custom OpenAI-compatible providers
+- Gemini, NVIDIA NIM, Groq, OpenRouter, Cloudflare, Cerebras, and custom OpenAI-compatible providers
 - **Side-by-side compare** (two models, one prompt)  
 - Personas, reasoning modes, thinking level  
 - Memory notebook, vision bridge, response regeneration, code-block copy
@@ -106,7 +106,7 @@ Verileriniz bilgisayarınızda kalır; anahtarlar buluta yazılmaz.
 
 USTURA, Windows’ta çalışan **yerel** bir yapay zekâ sohbet arayüzüdür.
 
-- Gemini, NVIDIA NIM, Groq, OpenRouter, GitHub Models, Cloudflare, Cerebras ve özel OpenAI-uyumlu servisler
+- Gemini, NVIDIA NIM, Groq, OpenRouter, Cloudflare, Cerebras ve özel OpenAI-uyumlu servisler
 - İki modeli **yan yana karşılaştırma**  
 - Persona, muhakeme modları, düşünme seviyesi  
 - Bellek defteri, görsel köprüsü, yanıtı yeniden üretme, kod bloğu kopyalama

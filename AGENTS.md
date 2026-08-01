@@ -3,7 +3,7 @@
 Yerel (localhost) muhakeme stüdyosu. Kullanıcı coder değil; açıklamalar seçili arayüz dilinde ve buton diliyle yapılır. Arayüz yalnızca Türkçe ve İngilizce destekler.
 
 ## Amaç
-Gemini / NVIDIA NIM / Groq / OpenRouter / GitHub Models / Cloudflare / Cerebras / özel OpenAI-uyumlu sohbet.
+Gemini / NVIDIA NIM / Groq / OpenRouter / Cloudflare / Cerebras / özel OpenAI-uyumlu sohbet.
 Sohbet sağlayıcı anahtarları `api.txt`, web sağlayıcı tercihi/anahtarları `web-api.txt`, sohbetler diskte tutulur (buluta yazılmaz).
 
 ## Stack

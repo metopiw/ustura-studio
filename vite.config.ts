@@ -10,7 +10,7 @@ import { serializeWebProviderError, WebProviderError } from "./web/errors";
 interface ProviderRecord {
   id: string;
   name: string;
-  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "github" | "cloudflare" | "cerebras" | "custom";
+  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
   kind: "gemini" | "openai";
   key: string;
   model: string;
@@ -94,7 +94,7 @@ const defaults = {
 } as const;
 
 function cleanProvider(input: any): ProviderRecord {
-  const provider = ["gemini", "nvidia", "openrouter", "groq", "github", "cloudflare", "cerebras", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
+  const provider = ["gemini", "nvidia", "openrouter", "groq", "cloudflare", "cerebras", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
   const kind = provider === "gemini" ? "gemini" : "openai";
   return {
     id: String(input?.id || crypto.randomUUID()),
@@ -131,7 +131,9 @@ async function readApiFile(): Promise<ProviderRecord[]> {
     try {
       const parsed = JSON.parse(text);
       const arr = Array.isArray(parsed) ? parsed : parsed?.providers;
-      return Array.isArray(arr) ? arr.map(cleanProvider) : [];
+      return Array.isArray(arr)
+        ? arr.filter((p: any) => p?.provider !== "github" && !String(p?.baseUrl || "").includes("models.github.ai")).map(cleanProvider)
+        : [];
     } catch {
       return parseLegacyApi(text);
     }
@@ -333,7 +335,6 @@ function providerBase(p: ProviderRecord) {
   if (p.provider === "nvidia") return "https://integrate.api.nvidia.com/v1";
   if (p.provider === "openrouter") return "https://openrouter.ai/api/v1";
   if (p.provider === "groq") return "https://api.groq.com/openai/v1";
-  if (p.provider === "github") return "https://models.github.ai/inference";
   if (p.provider === "cerebras") return "https://api.cerebras.ai/v1";
   // Cloudflare: account-specific OpenAI-compatible Workers AI endpoint (user fills ACCOUNT_ID).
   if (p.provider === "cloudflare") {
@@ -355,10 +356,6 @@ function authHeaders(p: ProviderRecord) {
   if (p.provider === "openrouter") {
     h["HTTP-Referer"] = "http://localhost:5173";
     h["X-Title"] = "USTURA";
-  }
-  if (p.provider === "github") {
-    h.Accept = "application/vnd.github+json";
-    h["X-GitHub-Api-Version"] = "2026-03-10";
   }
   return h;
 }
@@ -432,19 +429,6 @@ async function listModels(p: ProviderRecord) {
     return out.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
   }
 
-  // GitHub Models has a dedicated catalog endpoint rather than /inference/models.
-  if (p.provider === "github") {
-    const resp = await fetch("https://models.github.ai/catalog/models", { headers: authHeaders(p) });
-    if (!resp.ok) throw new Error("GitHub Models model listesi alınamadı: " + await upstreamError(resp));
-    const data: any = await resp.json();
-    const arr = Array.isArray(data) ? data : data?.models || data?.data || [];
-    return arr.map((m: any) => ({
-      id: String(m.id || "").trim(),
-      name: m.name || m.friendly_name || m.summary || m.id,
-      context: m.limits?.max_input_tokens || m.context_length || m.context_window || null,
-    })).filter((m: any) => m.id);
-  }
-
   const resp = await fetch(providerBase(p) + "/models", { headers: authHeaders(p) });
   if (!resp.ok) throw new Error(`${p.name} model listesi alınamadı: ` + await upstreamError(resp));
   const data: any = await resp.json();
@@ -491,7 +475,7 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string, w
   if (lvl) {
     // Cloudflare Workers AI generally ignores/rejects OpenAI reasoning params — skip.
     if (p.provider === "openrouter") body.reasoning = lvl === "off" ? { enabled: false } : { effort: EFFORT[lvl] };
-    else if (p.provider !== "github" && p.provider !== "cloudflare" && p.provider !== "cerebras") body.reasoning_effort = EFFORT[lvl];
+    else if (p.provider !== "cloudflare" && p.provider !== "cerebras") body.reasoning_effort = EFFORT[lvl];
   }
   return fetch(providerBase(p) + "/chat/completions", {
     method: "POST",
