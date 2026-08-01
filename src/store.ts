@@ -75,7 +75,8 @@ function normalizePersonas(raw: any): { personas: Persona[]; legacyStandardIds: 
 let activeCtrl: AbortController | null = null;
 
 function inferProvider(p: any): ProviderCfg {
-  const provider: ProviderSource = p?.provider || (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("models.github.ai") ? "github" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
+  const known: ProviderSource[] = ["gemini", "nvidia", "openrouter", "groq", "cloudflare", "cerebras", "custom"];
+  const provider: ProviderSource = known.includes(p?.provider) ? p.provider : (p?.kind === "gemini" ? "gemini" : p?.baseUrl?.includes("groq") ? "groq" : p?.baseUrl?.includes("nvidia") ? "nvidia" : p?.baseUrl?.includes("openrouter") ? "openrouter" : p?.baseUrl?.includes("cloudflare") ? "cloudflare" : p?.baseUrl?.includes("cerebras") ? "cerebras" : "custom");
   return {
     id: p?.id || uid(),
     name: p?.name || provider,

@@ -60,7 +60,6 @@ function guessSource(name?: string, model?: string, providers?: ProviderCfg[]): 
   if (/gemini|google/.test(s)) return "gemini";
   if (/groq/.test(s)) return "groq";
   if (/openrouter/.test(s)) return "openrouter";
-  if (/github(?: models)?/.test(s)) return "github";
   if (/cloudflare|@cf\//.test(s)) return "cloudflare";
   if (/cerebras/.test(s)) return "cerebras";
   return "unknown";
