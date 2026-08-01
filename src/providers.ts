@@ -106,31 +106,45 @@ export async function stream(p: ProviderCfg, context: any[], ctx: StreamCtx, thi
 export async function researchWeb(
   query: string,
   language: Language = "tr",
-  history: string[] = [],
+  relatedMessages: string[] = [],
   cached?: { query: string; text: string },
-): Promise<{ text: string; engine: "free" | "gemini"; action: "search" | "reuse" | "skip"; query: string; fallback?: boolean; warning?: string }> {
+): Promise<{ text: string; provider: "google" | "tavily" | "brave"; action: "search" | "reuse" | "skip"; query: string }> {
   const res = await fetch("/api/ustura/web", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       query,
       language,
-      history: history.slice(-6).map((text) => String(text || "").slice(0, 500)),
+      relatedMessages: relatedMessages.slice(-2).map((text) => String(text || "").slice(0, 500)),
       cached: cached?.text ? { query: cached.query.slice(0, 300), text: cached.text.slice(0, 10_000) } : undefined,
     }),
   });
-  if (!res.ok) throw new Error(await errorText(res));
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    const provider = String(error?.provider || ui(language, "Web sağlayıcısı", "Web provider"));
+    const messages: Record<string, [string, string]> = {
+      missing_api_key: [`${provider} API anahtarı gerekli.`, `${provider} requires an API key.`],
+      authentication: [`${provider} API anahtarı geçersiz veya yetkisiz.`, `${provider} API key is invalid or unauthorized.`],
+      rate_limit: [`${provider} kota ya da hız sınırına ulaştı.`, `${provider} reached its quota or rate limit.`],
+      timeout: [`${provider} isteği zaman aşımına uğradı.`, `${provider} request timed out.`],
+      aborted: [`${provider} isteği iptal edildi.`, `${provider} request was cancelled.`],
+      network: [`${provider} bağlantı hatası oluştu.`, `${provider} connection failed.`],
+      invalid_request: [`${provider} arama isteğini reddetti.`, `${provider} rejected the search request.`],
+      invalid_response: [`${provider} geçerli sonuç döndürmedi.`, `${provider} returned no valid results.`],
+      provider_error: [`${provider} araması başarısız oldu.`, `${provider} search failed.`],
+    };
+    const pair = messages[String(error?.code || "")];
+    throw new Error(pair ? ui(language, pair[0], pair[1]) : String(error?.error || `${res.status} ${res.statusText}`));
+  }
   const data = await res.json();
   const action = data.action === "reuse" ? "reuse" : data.action === "skip" ? "skip" : "search";
   const text = String(data.text || "").trim();
   if (action !== "skip" && !text) throw new Error(ui(language, "Web araştırması boş döndü.", "Web research returned no results."));
   return {
     text,
-    engine: data.engine === "gemini" ? "gemini" : "free",
+    provider: data.provider === "tavily" ? "tavily" : data.provider === "brave" ? "brave" : "google",
     action,
     query: String(data.query || query).trim().slice(0, 300),
-    fallback: data.fallback === true,
-    warning: typeof data.warning === "string" ? data.warning : undefined,
   };
 }
 

@@ -4,11 +4,13 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { formatSearchContext, runWebSearch, SUPPORTED_SEARCH_PROVIDERS, type SearchProviderId } from "./web/index";
+import { serializeWebProviderError, WebProviderError } from "./web/errors";
 
 interface ProviderRecord {
   id: string;
   name: string;
-  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "cloudflare" | "cerebras" | "custom";
+  provider: "gemini" | "nvidia" | "openrouter" | "groq" | "github" | "cloudflare" | "cerebras" | "custom";
   kind: "gemini" | "openai";
   key: string;
   model: string;
@@ -30,25 +32,44 @@ let apiWriteQueue: Promise<void> = Promise.resolve();
 let webApiWriteQueue: Promise<void> = Promise.resolve();
 let storeWriteQueue: Promise<void> = Promise.resolve();
 
-type WebEngine = "free" | "gemini";
-interface WebApiRecord { version: 1; engine: WebEngine; geminiKey: string; }
+interface WebApiRecord {
+  version: 2;
+  provider: SearchProviderId;
+  keys: Partial<Record<SearchProviderId, string>>;
+}
+
+const isSearchProviderId = (value: unknown): value is SearchProviderId =>
+  SUPPORTED_SEARCH_PROVIDERS.some((provider) => provider.id === value);
 
 async function readWebApiFile(): Promise<WebApiRecord> {
   try {
     const raw = JSON.parse(await fs.readFile(WEB_API_FILE, "utf8"));
+    if (raw?.version === 2) {
+      const provider: SearchProviderId = isSearchProviderId(raw?.provider) ? raw.provider : "google";
+      return {
+        version: 2,
+        provider,
+        keys: Object.fromEntries(SUPPORTED_SEARCH_PROVIDERS.map(({ id }) => [id, String(raw?.keys?.[id] || "").trim()])),
+      };
+    }
+    // v1 migration: the old Gemini grounding key becomes the Google adapter key.
     return {
-      version: 1,
-      engine: raw?.engine === "gemini" ? "gemini" : "free",
-      geminiKey: String(raw?.geminiKey || "").trim(),
+      version: 2,
+      provider: "google",
+      keys: { google: String(raw?.geminiKey || "").trim() },
     };
   } catch (err: any) {
-    if (err?.code === "ENOENT" || err instanceof SyntaxError) return { version: 1, engine: "free", geminiKey: "" };
+    if (err?.code === "ENOENT" || err instanceof SyntaxError) return { version: 2, provider: "google", keys: {} };
     throw err;
   }
 }
 
 async function writeWebApiFile(settings: WebApiRecord) {
-  const clean: WebApiRecord = { version: 1, engine: settings.engine === "gemini" ? "gemini" : "free", geminiKey: String(settings.geminiKey || "").trim() };
+  const clean: WebApiRecord = {
+    version: 2,
+    provider: isSearchProviderId(settings.provider) ? settings.provider : "google",
+    keys: Object.fromEntries(SUPPORTED_SEARCH_PROVIDERS.map(({ id }) => [id, String(settings.keys[id] || "").trim()])),
+  };
   webApiWriteQueue = webApiWriteQueue.catch(() => undefined).then(async () => {
     const tmp = WEB_API_FILE + ".tmp";
     await fs.writeFile(tmp, JSON.stringify(clean, null, 2) + "\n", "utf8");
@@ -58,7 +79,12 @@ async function writeWebApiFile(settings: WebApiRecord) {
 }
 
 function publicWebSettings(settings: WebApiRecord) {
-  return { engine: settings.engine, hasGeminiKey: Boolean(settings.geminiKey), file: WEB_API_FILE };
+  return {
+    provider: settings.provider,
+    hasKeys: Object.fromEntries(SUPPORTED_SEARCH_PROVIDERS.map(({ id }) => [id, Boolean(settings.keys[id])])),
+    supportedProviders: SUPPORTED_SEARCH_PROVIDERS,
+    file: WEB_API_FILE,
+  };
 }
 
 const defaults = {
@@ -68,7 +94,7 @@ const defaults = {
 } as const;
 
 function cleanProvider(input: any): ProviderRecord {
-  const provider = ["gemini", "nvidia", "openrouter", "groq", "cloudflare", "cerebras", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
+  const provider = ["gemini", "nvidia", "openrouter", "groq", "github", "cloudflare", "cerebras", "custom"].includes(input?.provider) ? input.provider : (input?.kind === "gemini" ? "gemini" : "custom");
   const kind = provider === "gemini" ? "gemini" : "openai";
   return {
     id: String(input?.id || crypto.randomUUID()),
@@ -307,6 +333,7 @@ function providerBase(p: ProviderRecord) {
   if (p.provider === "nvidia") return "https://integrate.api.nvidia.com/v1";
   if (p.provider === "openrouter") return "https://openrouter.ai/api/v1";
   if (p.provider === "groq") return "https://api.groq.com/openai/v1";
+  if (p.provider === "github") return "https://models.github.ai/inference";
   if (p.provider === "cerebras") return "https://api.cerebras.ai/v1";
   // Cloudflare: account-specific OpenAI-compatible Workers AI endpoint (user fills ACCOUNT_ID).
   if (p.provider === "cloudflare") {
@@ -328,6 +355,10 @@ function authHeaders(p: ProviderRecord) {
   if (p.provider === "openrouter") {
     h["HTTP-Referer"] = "http://localhost:5173";
     h["X-Title"] = "USTURA";
+  }
+  if (p.provider === "github") {
+    h.Accept = "application/vnd.github+json";
+    h["X-GitHub-Api-Version"] = "2026-03-10";
   }
   return h;
 }
@@ -401,6 +432,19 @@ async function listModels(p: ProviderRecord) {
     return out.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
   }
 
+  // GitHub Models has a dedicated catalog endpoint rather than /inference/models.
+  if (p.provider === "github") {
+    const resp = await fetch("https://models.github.ai/catalog/models", { headers: authHeaders(p) });
+    if (!resp.ok) throw new Error("GitHub Models model listesi alınamadı: " + await upstreamError(resp));
+    const data: any = await resp.json();
+    const arr = Array.isArray(data) ? data : data?.models || data?.data || [];
+    return arr.map((m: any) => ({
+      id: String(m.id || "").trim(),
+      name: m.name || m.friendly_name || m.summary || m.id,
+      context: m.limits?.max_input_tokens || m.context_length || m.context_window || null,
+    })).filter((m: any) => m.id);
+  }
+
   const resp = await fetch(providerBase(p) + "/models", { headers: authHeaders(p) });
   if (!resp.ok) throw new Error(`${p.name} model listesi alınamadı: ` + await upstreamError(resp));
   const data: any = await resp.json();
@@ -447,7 +491,7 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string, w
   if (lvl) {
     // Cloudflare Workers AI generally ignores/rejects OpenAI reasoning params — skip.
     if (p.provider === "openrouter") body.reasoning = lvl === "off" ? { enabled: false } : { effort: EFFORT[lvl] };
-    else if (p.provider !== "cloudflare" && p.provider !== "cerebras") body.reasoning_effort = EFFORT[lvl];
+    else if (p.provider !== "github" && p.provider !== "cloudflare" && p.provider !== "cerebras") body.reasoning_effort = EFFORT[lvl];
   }
   return fetch(providerBase(p) + "/chat/completions", {
     method: "POST",
@@ -456,22 +500,17 @@ async function proxyChat(p: ProviderRecord, context: any[], thinking?: string, w
   });
 }
 
-function decodeXml(text: string) {
-  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  return String(text || "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&#(x?[0-9a-f]+);/gi, (match, n) => {
-      const value = parseInt(n[0].toLowerCase() === "x" ? n.slice(1) : n, n[0].toLowerCase() === "x" ? 16 : 10);
-      return Number.isFinite(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : match;
-    })
-    .replace(/&([a-z]+);/gi, (m, n) => named[String(n).toLowerCase()] ?? m);
-}
-
-function cleanSearchText(text: string, max: number) {
-  return decodeXml(decodeXml(text)).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim().slice(0, max);
-}
-
 type WebTurnPlan = { action: "search" | "reuse" | "skip"; query: string; text?: string };
+
+function compactFollowUpContext(input: string, maxCharacters = 6_000) {
+  const text = String(input || "").trim().slice(0, 10_000);
+  if (text.length <= maxCharacters) return text;
+  const markers = ["### Web kaynakları", "### Web sources"];
+  const markerAt = markers.map((marker) => text.lastIndexOf(marker)).filter((index) => index >= 0).sort((a, b) => b - a)[0];
+  const sources = markerAt == null ? "" : text.slice(markerAt);
+  const headLimit = Math.max(0, maxCharacters - sources.length - 2);
+  return (text.slice(0, headLimit).trimEnd() + (sources ? `\n\n${sources}` : "")).slice(0, maxCharacters);
+}
 
 function normalizeWebQuery(input: string, language: "tr" | "en") {
   let query = String(input || "").normalize("NFKC").replace(/\s+/g, " ").trim();
@@ -499,7 +538,7 @@ function planWebTurn(
 
   const explicitSearch = /\b(web|internet|güncel|guncel|bugün|bugun|son\s+dakika|haber(?:ler|leri|lerini)?|ara(?:ma|ştır|stir)?|latest|current|today|news|search|research|look\s+up)\b/i.test(message);
   const followUp = /\b(dedi(?:ğ|g)im\w*|dedi(?:ğ|g)in\w*|tekrar|yeniden|devam|aynı|ayni|önceki|onceki|bunlar?|bunun|şunlar?|peki|detay|ayrıntı|ayrinti|neler|ne\s+olmuş|ne\s+oldu|neden\s+yazm\w*|link|kaynak|özetle|ozetle|açıkla|acikla|try\s+again|continue|same|previous|these|those|details?|sources?|links?|summarize|explain)\b/i.test(message);
-  const cachedText = String(cached?.text || "").trim().slice(0, 10_000);
+  const cachedText = compactFollowUpContext(String(cached?.text || ""));
   const cachedQuery = String(cached?.query || "").trim().slice(0, 350);
 
   // A vague continuation is not a new search query. Reuse the bounded note
@@ -520,130 +559,6 @@ function planWebTurn(
     else if (cachedText) return { action: "reuse", query: cachedQuery, text: cachedText };
   }
   return query ? { action: "search", query } : { action: "skip", query: "" };
-}
-
-function relevanceTerms(query: string) {
-  const stop = new Set(["güncel", "guncel", "bugün", "bugun", "haber", "haberler", "haberleri", "latest", "current", "today", "news", "the", "and", "için", "icin", "nedir", "nelerdir"]);
-  return [...new Set(query.toLocaleLowerCase("tr-TR").match(/[\p{L}\p{N}]+/gu) || [])]
-    .filter((term) => (term.length >= 3 || term === "ai") && !stop.has(term));
-}
-
-async function researchFree(query: string, language: "tr" | "en" = "tr", forceGeneral = false): Promise<{ text: string; engine: "free" }> {
-  const en = language === "en";
-  const prompt = String(query || "").trim().slice(0, 600);
-  if (!prompt) throw new Error(en ? "The web search query cannot be empty." : "Web araması için soru boş olamaz.");
-  const lowered = prompt.toLocaleLowerCase("tr-TR");
-  const newsIntent = !forceGeneral && ["haber", "güncel", "bugün", "gündem", "son dakika", "latest", "news"].some((word) => lowered.includes(word));
-  const newsTerms = prompt
-    .replace(/bugünün|bugün|güncel|haberlerini|haberleri|haberler|haber|gündeminden|gündemi|gündem|son dakika/gi, " ")
-    .replace(/\b(bana|getir|göster|ara|bul|nelerdir|nedir|latest|news|today|show|find|search)\b/gi, " ")
-    .replace(/\s+/g, " ").trim().slice(0, 350);
-  const aiNewsIntent = /\bai\b|yapay\s+zek[aâ]|artificial\s+intelligence/i.test(prompt);
-  const resolvedNewsTerms = aiNewsIntent
-    ? (en ? '("artificial intelligence" OR AI)' : '("yapay zeka" OR "artificial intelligence" OR AI)')
-    : newsTerms;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
-  let resp: Response;
-  try {
-    const url = newsIntent
-      ? en
-        ? `https://news.google.com/rss/search?q=${encodeURIComponent((resolvedNewsTerms || "world") + " when:7d")}&hl=en-US&gl=US&ceid=US:en`
-        : `https://news.google.com/rss/search?q=${encodeURIComponent((resolvedNewsTerms || "Türkiye dünya") + " when:7d")}&hl=tr&gl=TR&ceid=TR:tr`
-      : `https://www.bing.com/search?format=rss&setlang=${en ? "en-US" : "tr-TR"}&cc=${en ? "US" : "TR"}&q=${encodeURIComponent(prompt)}`;
-    resp = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "USTURA/0.6 local-search" } });
-  } catch (err) {
-    if (newsIntent) return researchFree(prompt, language, true);
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!resp.ok) {
-    if (newsIntent) return researchFree(prompt, language, true);
-    throw new Error(`${en ? "Free web search failed" : "Ücretsiz web araması başarısız"}: ${resp.status} ${resp.statusText}`);
-  }
-  const xml = (await resp.text()).slice(0, 1_000_000);
-  const terms = relevanceTerms(prompt);
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 24).flatMap((match) => {
-    const item = match[1];
-    const title = cleanSearchText(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "", 180);
-    const description = cleanSearchText(item.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || "", 700);
-    const uri = decodeXml(item.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "").trim();
-    const rawDate = cleanSearchText(item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "", 100);
-    const parsedDate = rawDate ? new Date(rawDate) : null;
-    const published = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.toLocaleString(en ? "en-US" : "tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "medium", timeStyle: "short" }) : "";
-    if (!title || !/^https?:\/\//i.test(uri)) return [];
-    try {
-      const parsed = new URL(uri);
-      const searchable = `${title} ${description}`.toLocaleLowerCase("tr-TR");
-      const relevance = terms.reduce((score, term) => score + (searchable.includes(term) ? 1 : 0), 0);
-      if (terms.length && relevance === 0) return [];
-      return [{ title: title.replace(/[\[\]]/g, ""), description, uri: parsed.toString().slice(0, 500), hostname: parsed.hostname, published, relevance }];
-    } catch { return []; }
-  }).sort((a, b) => b.relevance - a.relevance).slice(0, 6);
-  if (!items.length) {
-    if (newsIntent) return researchFree(prompt, language, true);
-    throw new Error(en ? "Free web search returned no results." : "Ücretsiz web araması sonuç döndürmedi.");
-  }
-  const date = new Date().toLocaleDateString(en ? "en-US" : "tr-TR", { timeZone: "Europe/Istanbul" });
-  const text = [
-    en
-      ? `Keyless web search · ${date}. These are bounded titles and summaries from search results; do not invent details absent from the sources.`
-      : `Anahtarsız web araması · ${date}. Bunlar arama sonucundaki sınırlı başlık ve özetlerdir; kaynakta yazmayan ayrıntıyı uydurma.`,
-    ...items.map((item, i) => en
-      ? `${i + 1}. ${item.title}${item.published ? `\nPublished: ${item.published}` : ""}\nSummary: ${item.description || "No summary."}\nSource domain: ${item.hostname}`
-      : `${i + 1}. ${item.title}${item.published ? `\nYayın: ${item.published}` : ""}\nÖzet: ${item.description || "Özet yok."}\nKaynak alan adı: ${item.hostname}`),
-  ].join("\n\n");
-  return { text: text + `\n\n### ${en ? "Web sources" : "Web kaynakları"}\n` + items.map((item, i) => `${i + 1}. [${item.title}](${item.uri})`).join("\n"), engine: "free" as const };
-}
-
-async function researchGemini(query: string, key: string, language: "tr" | "en" = "tr") {
-  const en = language === "en";
-  const prompt = String(query || "").trim().slice(0, 4000);
-  if (!prompt) throw new Error(en ? "The web search query cannot be empty." : "Web araması için soru boş olamaz.");
-  const model = "gemini-2.5-flash-lite";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const resp = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: en
-        ? `Today is ${new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" })}. Search the web for the following user question and prepare a concise, factual English research note that another AI model can use in its answer. State dates explicitly. Question:\n\n${prompt}`
-        : `Bugün ${new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" })}. Şu kullanıcı sorusu için web'de arama yap ve başka bir yapay zekâ modelinin yanıtında kullanabileceği kısa, olgusal, Türkçe bir araştırma notu hazırla. Tarihleri açık yaz. Soru:\n\n${prompt}` }] }],
-      tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-    }),
-  });
-  if (!resp.ok) throw new Error((en ? "Gemini web search failed: " : "Gemini web araması başarısız: ") + await upstreamError(resp));
-  const data: any = await resp.json();
-  const candidate = data?.candidates?.[0];
-  const answer = (candidate?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || "").join("").trim().slice(0, 5_500);
-  if (!answer) throw new Error(en ? "Gemini web search returned no results." : "Gemini web araması boş döndü.");
-  const seen = new Set<string>();
-  const sources = (candidate?.groundingMetadata?.groundingChunks || []).flatMap((x: any) => {
-    const uri = String(x?.web?.uri || "");
-    if (!/^https?:\/\//i.test(uri) || seen.has(uri)) return [];
-    try {
-      const parsed = new URL(uri);
-      seen.add(uri);
-      return [{ uri: parsed.toString().slice(0, 500), title: String(x?.web?.title || parsed.hostname).replace(/[\[\]]/g, "").slice(0, 160) }];
-    } catch { return []; }
-  }).slice(0, 6);
-  const sourceText = sources.length ? `\n\n### ${en ? "Web sources" : "Web kaynakları"}\n` + sources.map((s: any, i: number) => `${i + 1}. [${s.title}](${s.uri})`).join("\n") : "";
-  return { text: answer + sourceText, engine: "gemini" as const };
-}
-
-async function researchWeb(query: string, language: "tr" | "en" = "tr") {
-  const settings = await readWebApiFile();
-  if (settings.engine === "gemini" && settings.geminiKey) {
-    try {
-      return await researchGemini(query, settings.geminiKey, language);
-    } catch (err: any) {
-      const fallback = await researchFree(query, language);
-      return { ...fallback, fallback: true, warning: err?.message || String(err) };
-    }
-  }
-  return researchFree(query, language);
 }
 
 // Görsel köprüsü: resmi Gemini'ye gösterir, ayrıntılı metin açıklaması döner.
@@ -712,13 +627,12 @@ function localApiPlugin(): Plugin {
         if (req.method === "PUT" && url.pathname === "/api/ustura/web-settings") {
           const input = await bodyJson(req);
           const previous = await readWebApiFile();
+          const provider: SearchProviderId = isSearchProviderId(input.provider) ? input.provider : previous.provider;
           const deleteKey = input.deleteKey === true;
-          const suppliedKey = typeof input.geminiKey === "string" ? input.geminiKey.trim() : "";
-          const geminiKey = deleteKey ? "" : suppliedKey || previous.geminiKey;
-          const requestedEngine: WebEngine = input.engine === "gemini" ? "gemini" : "free";
-          const engine: WebEngine = deleteKey ? "free" : requestedEngine;
-          if (engine === "gemini" && !geminiKey) return json(res, 400, { error: "Gemini web modu için API anahtarı gerekli." });
-          const settings: WebApiRecord = { version: 1, engine, geminiKey };
+          const suppliedKey = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
+          const apiKey = deleteKey ? "" : suppliedKey || previous.keys[provider] || "";
+          if (!deleteKey && !apiKey) return json(res, 400, { error: `${SUPPORTED_SEARCH_PROVIDERS.find((item) => item.id === provider)?.name || provider} API anahtarı gerekli.` });
+          const settings: WebApiRecord = { version: 2, provider, keys: { ...previous.keys, [provider]: apiKey } };
           await writeWebApiFile(settings);
           return json(res, 200, { ok: true, ...publicWebSettings(settings) });
         }
@@ -738,20 +652,33 @@ function localApiPlugin(): Plugin {
         if (req.method === "POST" && url.pathname === "/api/ustura/web") {
           const input = await bodyJson(req);
           const language = input.language === "en" ? "en" : "tr";
-          const history = Array.isArray(input.history) ? input.history.map((item: any) => String(item || "").slice(0, 500)).slice(-6) : [];
+          const relatedMessages = Array.isArray(input.relatedMessages) ? input.relatedMessages.map((item: any) => String(item || "").slice(0, 500)).slice(-2) : [];
           const cached = input.cached && typeof input.cached === "object"
             ? { query: String(input.cached.query || "").slice(0, 350), text: String(input.cached.text || "").slice(0, 10_000) }
             : undefined;
-          const plan = planWebTurn(String(input.query || ""), history, cached, language);
+          const plan = planWebTurn(String(input.query || ""), relatedMessages, cached, language);
+          const settings = await readWebApiFile();
           if (plan.action === "reuse") {
-            const settings = await readWebApiFile();
-            return json(res, 200, { action: "reuse", query: plan.query, text: plan.text || "", engine: settings.engine });
+            return json(res, 200, { action: "reuse", query: plan.query, text: plan.text || "", provider: settings.provider });
           }
           if (plan.action === "skip") {
-            const settings = await readWebApiFile();
-            return json(res, 200, { action: "skip", query: "", text: "", engine: settings.engine });
+            return json(res, 200, { action: "skip", query: "", text: "", provider: settings.provider });
           }
-          return json(res, 200, { action: "search", query: plan.query, ...await researchWeb(plan.query, language) });
+          try {
+            const response = await runWebSearch(settings.provider, settings.keys, {
+              query: plan.query,
+              maxResults: 6,
+              language,
+              country: language === "en" ? "US" : "TR",
+              freshness: /haber|news|güncel|latest|today|bugün/i.test(plan.query) ? "week" : undefined,
+              timeoutMs: 20_000,
+            });
+            return json(res, 200, { action: "search", query: plan.query, provider: response.provider, text: formatSearchContext(response, language), results: response.results });
+          } catch (error) {
+            const payload = serializeWebProviderError(error);
+            const status = error instanceof WebProviderError ? (error.status || 502) : 500;
+            return json(res, status, payload);
+          }
         }
 
         if (req.method === "POST" && url.pathname === "/api/ustura/chat") {

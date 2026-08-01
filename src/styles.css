@@ -501,7 +501,7 @@ body::before {
   top: -6px;
   z-index: 3;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 6px;
   padding: 6px;
   margin: -6px -6px 2px;
@@ -517,24 +517,22 @@ body::before {
   border-radius: 8px;
   background: var(--bg-0);
   color: var(--txt-1);
-  padding: 7px 10px;
+  padding: 7px 38px 7px 10px;
   font: 12px var(--f-mono);
   outline: none;
 }
 .ms-search input:focus { border-color: var(--steel); }
-.ms-search-toggle {
+.ms-search-icon {
+  position: absolute;
+  right: 8px;
+  top: 8px;
   width: 31px;
   height: 31px;
-  flex: 0 0 31px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-2);
   color: var(--txt-2);
-  cursor: pointer;
+  pointer-events: none;
 }
-.ms-search-toggle:hover { color: var(--txt-1); border-color: var(--line-2); }
 .ms-group { padding: 2px 0 6px; }
 .ms-head {
   display: flex;
@@ -2015,10 +2013,13 @@ body::before {
 }
 .web-engine-card:hover { border-color: var(--line-3); }
 .web-engine-card.active { border-color: rgba(106, 166, 180, 0.55); background: var(--teal-soft); }
+.web-engine-card.selected { border-color: var(--line-3); }
 .web-engine-card:disabled { cursor: default; opacity: 0.58; }
 .web-engine-card .web-engine-title { color: var(--txt-1); font-size: 14px; font-weight: 700; }
 .web-engine-card b { margin-top: auto; color: var(--teal); font: 10px var(--f-mono); letter-spacing: 0.05em; text-transform: uppercase; }
 .web-key-card .pf-actions { margin-top: 14px; }
+.web-supported { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: -4px 0 14px; color: var(--txt-3); font: 10px var(--f-mono); }
+.web-supported b { color: var(--teal); font-weight: 600; }
 
 /* provider cards */
 .prov-list {
